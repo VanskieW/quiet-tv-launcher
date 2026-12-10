@@ -6,4 +6,7 @@
     <string name="settings">Settings</string>
     <string name="hint">Hold OK for options · press down for all apps</string>
     <string name="all_apps">ALL APPS</string>
+    <string name="now_playing_access">Quiet Home: show what\'s playing</string>
+    <string name="play_pause">Play or pause</string>
+    <string name="next">Next</string>
 </resources>
