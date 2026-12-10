@@ -26,6 +26,9 @@ final class Prefs {
     static final String TIME_ZONE = "time_zone";
     static final String CLOCK_TZ_ON = "clock_tz_on";
 
+    /** Whether the one-time location prompt (for the Wi-Fi name) has been shown. */
+    static final String ASKED_LOCATION = "asked_location";
+
     static final String BACKGROUND = "background";
     static final String BG_SCENES = "scenes";
     static final String BG_WALLPAPER = "wallpaper";
