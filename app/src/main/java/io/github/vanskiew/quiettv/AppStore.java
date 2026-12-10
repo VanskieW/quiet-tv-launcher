@@ -1,0 +1,234 @@
+package io.github.vanskiew.quiettv;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.drawable.Drawable;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** Installed apps, plus the user's pinned order and hidden list, kept in SharedPreferences. */
+final class AppStore {
+
+    static final class App {
+        final String pkg;
+        final String label;
+        final Drawable icon;
+        final ComponentName component;
+        final boolean leanback;
+
+        App(String pkg, String label, Drawable icon, ComponentName component, boolean leanback) {
+            this.pkg = pkg;
+            this.label = label;
+            this.icon = icon;
+            this.component = component;
+            this.leanback = leanback;
+        }
+
+        Intent launchIntent() {
+            Intent i = new Intent(Intent.ACTION_MAIN);
+            i.addCategory(leanback ? Intent.CATEGORY_LEANBACK_LAUNCHER : Intent.CATEGORY_LAUNCHER);
+            i.setComponent(component);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            return i;
+        }
+    }
+
+    static final int MAX_PINNED = 10;
+    private static final int DEFAULT_PIN_COUNT = 7;
+
+    /** Common TV apps pinned first on a fresh install, when present. */
+    private static final String[] DEFAULT_PINS = {
+            "com.google.android.youtube.tv",
+            "com.netflix.ninja",
+            "com.amazon.amazonvideo.livingroom",
+            "com.mediatek.wwtv.tvcenter",
+            "com.google.android.tv",
+            "com.spotify.tv.android",
+            "org.smarttube.stable",
+            "com.mediatek.wwtv.mediaplayer",
+            "com.android.vending",
+    };
+
+    /**
+     * Never listed. Factory and test menus on many TV boards (CVTE, MediaTek): opening one by
+     * accident can switch a factory mode on, so this launcher never offers them.
+     */
+    private static final String[] BLOCKED_PREFIXES = {
+            "com.at.factory",
+            "com.cvte.tv.fac",
+            "com.cvte.tv.at",
+            "com.cvte.tv.hkcfac",
+            "mediatek.factorymenu",
+            "com.mediatek.factorymenu",
+            "com.haier.oemmanualtest",
+            "com.android.tv.settings",
+    };
+
+    private final Context ctx;
+    private final SharedPreferences prefs;
+
+    AppStore(Context ctx) {
+        this.ctx = ctx;
+        this.prefs = ctx.getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE);
+    }
+
+    List<App> loadApps() {
+        PackageManager pm = ctx.getPackageManager();
+        Map<String, App> byPkg = new LinkedHashMap<>();
+        collect(pm, byPkg, Intent.CATEGORY_LEANBACK_LAUNCHER, true);
+        collect(pm, byPkg, Intent.CATEGORY_LAUNCHER, false);
+        List<App> list = new ArrayList<>(byPkg.values());
+        Collections.sort(list, (a, b) -> a.label.compareToIgnoreCase(b.label));
+        return list;
+    }
+
+    private void collect(PackageManager pm, Map<String, App> out, String category, boolean leanback) {
+        Intent query = new Intent(Intent.ACTION_MAIN);
+        query.addCategory(category);
+        List<ResolveInfo> found;
+        try {
+            found = pm.queryIntentActivities(query, 0);
+        } catch (RuntimeException e) {
+            return;
+        }
+        for (ResolveInfo ri : found) {
+            if (ri.activityInfo == null) continue;
+            String pkg = ri.activityInfo.packageName;
+            if (pkg.equals(ctx.getPackageName()) || out.containsKey(pkg) || isBlocked(pkg)) continue;
+            CharSequence label = ri.loadLabel(pm);
+            Drawable icon = ri.loadIcon(pm);
+            out.put(pkg, new App(pkg, label == null ? pkg : label.toString(), icon,
+                    new ComponentName(pkg, ri.activityInfo.name), leanback));
+        }
+    }
+
+    private static boolean isBlocked(String pkg) {
+        for (String p : BLOCKED_PREFIXES) {
+            if (pkg.startsWith(p)) return true;
+        }
+        return false;
+    }
+
+    // ---- pinned row ----
+
+    List<App> pinned(List<App> all) {
+        Map<String, App> byPkg = new HashMap<>();
+        for (App a : all) byPkg.put(a.pkg, a);
+        Set<String> hidden = hidden();
+
+        List<String> pins = readList(Prefs.PINNED);
+        if (pins == null) {
+            pins = new ArrayList<>();
+            for (String d : DEFAULT_PINS) {
+                if (pins.size() >= DEFAULT_PIN_COUNT) break;
+                if (byPkg.containsKey(d)) pins.add(d);
+            }
+            for (App a : all) {
+                if (pins.size() >= DEFAULT_PIN_COUNT) break;
+                if (!pins.contains(a.pkg) && !hidden.contains(a.pkg)) pins.add(a.pkg);
+            }
+        }
+
+        List<String> clean = new ArrayList<>();
+        List<App> out = new ArrayList<>();
+        for (String p : pins) {
+            App a = byPkg.get(p);
+            if (a == null || hidden.contains(p) || clean.contains(p)) continue;
+            clean.add(p);
+            out.add(a);
+        }
+        writeList(Prefs.PINNED, clean);
+        return out;
+    }
+
+    boolean isPinned(String pkg) {
+        List<String> pins = readList(Prefs.PINNED);
+        return pins != null && pins.contains(pkg);
+    }
+
+    void pin(String pkg) {
+        List<String> pins = orEmpty(readList(Prefs.PINNED));
+        if (pins.contains(pkg) || pins.size() >= MAX_PINNED) return;
+        pins.add(pkg);
+        writeList(Prefs.PINNED, pins);
+    }
+
+    void unpin(String pkg) {
+        List<String> pins = orEmpty(readList(Prefs.PINNED));
+        pins.remove(pkg);
+        writeList(Prefs.PINNED, pins);
+    }
+
+    void move(String pkg, int delta) {
+        List<String> pins = orEmpty(readList(Prefs.PINNED));
+        int i = pins.indexOf(pkg);
+        int j = i + delta;
+        if (i < 0 || j < 0 || j >= pins.size()) return;
+        Collections.swap(pins, i, j);
+        writeList(Prefs.PINNED, pins);
+    }
+
+    void resetPins() {
+        prefs.edit().remove(Prefs.PINNED).apply();
+    }
+
+    // ---- hidden apps ----
+
+    List<App> visible(List<App> all) {
+        Set<String> hidden = hidden();
+        List<App> out = new ArrayList<>();
+        for (App a : all) if (!hidden.contains(a.pkg)) out.add(a);
+        return out;
+    }
+
+    void hide(String pkg) {
+        List<String> h = orEmpty(readList(Prefs.HIDDEN));
+        if (!h.contains(pkg)) h.add(pkg);
+        writeList(Prefs.HIDDEN, h);
+        unpin(pkg);
+    }
+
+    void unhideAll() {
+        prefs.edit().remove(Prefs.HIDDEN).apply();
+    }
+
+    private Set<String> hidden() {
+        return new HashSet<>(orEmpty(readList(Prefs.HIDDEN)));
+    }
+
+    // ---- storage ----
+
+    private List<String> readList(String key) {
+        String s = prefs.getString(key, null);
+        if (s == null) return null;
+        List<String> out = new ArrayList<>();
+        if (s.isEmpty()) return out;
+        out.addAll(Arrays.asList(s.split(",")));
+        return out;
+    }
+
+    private void writeList(String key, List<String> list) {
+        StringBuilder sb = new StringBuilder();
+        for (String s : list) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(s);
+        }
+        prefs.edit().putString(key, sb.toString()).apply();
+    }
+
+    private static List<String> orEmpty(List<String> l) {
+        return l == null ? new ArrayList<>() : l;
+    }
+}

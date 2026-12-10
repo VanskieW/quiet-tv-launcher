@@ -1,0 +1,69 @@
+# Quiet Home
+
+A small, fast home screen for Android TV. Made for TVs with little memory (it was built on a 1 GB
+Haier Android TV 11), and it works on any Android TV or Google TV running Android 5 or newer.
+
+- Your Android **system wallpaper** behind a big clock and date
+- **Weather** for your city from [Open-Meteo](https://open-meteo.com) (free, no account), checked at most every 30 minutes and only while the home screen is open
+- One **row of your apps**. Hold OK on a tile to move, remove or hide it
+- **All apps** one press down
+- **Inputs** button that goes straight to HDMI, AV or the tuner
+- No ads, no tracking, no accounts, no background services. Never lists factory or test menus
+
+## Install
+
+### On the TV (no computer)
+
+1. Install **Downloader** from the TV's Play Store and allow it to install unknown apps.
+2. In Downloader, enter:
+   `https://github.com/VanskieW/quiet-tv-launcher/releases/latest/download/quiet-home.apk`
+3. Install it, open **Quiet Home**, and press Home on the remote. If the TV asks which home app to use, pick Quiet Home and choose Always.
+
+You can also download the APK on your phone from the [latest release](https://github.com/VanskieW/quiet-tv-launcher/releases/latest) and send it to the TV with an app like Send Files to TV.
+
+### From a terminal
+
+Turn on Developer options > USB debugging (and Network debugging, if there is one) on the TV. Then, on a computer with `adb` and `curl` on the same Wi-Fi:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/VanskieW/quiet-tv-launcher/main/install.sh | sh -s -- <tv-ip>
+```
+
+Or step by step:
+
+```sh
+curl -fL -o quiet-home.apk https://github.com/VanskieW/quiet-tv-launcher/releases/latest/download/quiet-home.apk
+adb connect <tv-ip>:5555
+adb install -r quiet-home.apk
+adb shell cmd package set-home-activity io.github.vanskiew.quiettv/.MainActivity
+```
+
+### If Home still opens the TV's own launcher
+
+Some TVs keep their stock launcher in charge. Disable it (this changes nothing permanently):
+
+```sh
+adb shell pm disable-user --user 0 com.google.android.tvlauncher            # Android TV
+adb shell pm disable-user --user 0 com.google.android.apps.tv.launcherx    # Google TV
+```
+
+Undo with `adb shell pm enable <same package>`. Always enable it again **before** uninstalling Quiet Home, or the TV is left without a home screen.
+
+## Use
+
+- **Weather:** hold the Settings button (top right) and type your city.
+- **Settings button:** press for the TV's settings, hold for Quiet Home's own.
+- **Back** and **Home** return to the app row.
+
+## Build it yourself
+
+Every push to `main` builds a signed APK with GitHub Actions and publishes it as a release.
+In a fork, add a `KEYSTORE_B64` repository secret (a base64 keystore, alias `tvhome`, password
+`tvhome-local`) so updates install over each other; without it each build is signed with a
+throwaway key.
+
+Plain Java, no libraries: `gradle assembleRelease` with JDK 17 and the Android SDK.
+
+## License
+
+MIT
