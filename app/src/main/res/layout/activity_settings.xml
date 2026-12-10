@@ -63,7 +63,7 @@
                 android:id="@+id/bg_scenes"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Scenes (a new one each day)" />
+                android:text="Time of day: dawn, day, dusk and night" />
 
             <RadioButton
                 android:id="@+id/bg_wallpaper"

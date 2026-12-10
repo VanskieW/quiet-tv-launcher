@@ -23,9 +23,55 @@ import java.net.URLEncoder;
  */
 final class Weather {
 
+    /** One weather reading, ready to show. */
+    static final class Reading {
+        final long temp;
+        final String desc;
+        final long hi;
+        final long lo;
+        final String city;
+        final int code;
+        final boolean day;
+
+        Reading(long temp, String desc, long hi, long lo, String city, int code, boolean day) {
+            this.temp = temp;
+            this.desc = desc;
+            this.hi = hi;
+            this.lo = lo;
+            this.city = city;
+            this.code = code;
+            this.day = day;
+        }
+
+        String store() {
+            return temp + "|" + desc + "|" + hi + "|" + lo + "|" + city.replace("|", " ") + "|" + code + "|" + (day ? 1 : 0);
+        }
+
+        static Reading parse(String s) {
+            if (s == null) return null;
+            String[] f = s.split("\\|", -1);
+            if (f.length != 7) return null;
+            try {
+                return new Reading(Long.parseLong(f[0]), f[1], Long.parseLong(f[2]), Long.parseLong(f[3]), f[4],
+                        Integer.parseInt(f[5]), "1".equals(f[6]));
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+
+        /** The icon for this reading. */
+        int icon() {
+            if (code <= 1) return day ? R.drawable.wx_sun : R.drawable.wx_moon;
+            if (code == 2) return day ? R.drawable.wx_partly : R.drawable.wx_cloud;
+            if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return R.drawable.wx_rain;
+            if (code >= 95) return R.drawable.wx_storm;
+            return R.drawable.wx_cloud;
+        }
+    }
+
     interface Callback {
-        /** text may be empty; timeZone may be empty (then the TV's own setting applies). */
-        void onUpdate(String text, String timeZone);
+        /** reading may be null (nothing yet, or weather off); timeZone may be empty (the TV's own setting applies). */
+        void onUpdate(Reading reading, String timeZone);
     }
 
     interface PlaceCallback {
@@ -43,14 +89,14 @@ final class Weather {
         final SharedPreferences p = act.getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE);
         final boolean weatherOn = p.getBoolean(Prefs.WEATHER_ON, true);
         final boolean clockTzOn = p.getBoolean(Prefs.CLOCK_TZ_ON, true);
-        final String cachedText = weatherOn ? p.getString(Prefs.WEATHER_TEXT, "") : "";
+        final Reading cached = weatherOn ? Reading.parse(p.getString(Prefs.WEATHER_TEXT, null)) : null;
         final String cachedTz = clockTzOn ? p.getString(Prefs.TIME_ZONE, "") : "";
-        cb.onUpdate(cachedText, cachedTz);
+        cb.onUpdate(cached, cachedTz);
 
         if (!weatherOn && !clockTzOn) return;
         long now = System.currentTimeMillis();
         boolean fresh = now - p.getLong(Prefs.WEATHER_AT, 0L) < WEATHER_MAX_AGE_MS;
-        if ((fresh && !p.getString(Prefs.TIME_ZONE, "").isEmpty()) || busy) return;
+        if ((fresh && cached != null && !p.getString(Prefs.TIME_ZONE, "").isEmpty()) || busy) return;
         busy = true;
 
         new Thread(() -> {
@@ -73,7 +119,7 @@ final class Weather {
 
                 String url = "https://api.open-meteo.com/v1/forecast?latitude=" + enc(lat)
                         + "&longitude=" + enc(lon)
-                        + "&current=temperature_2m,weather_code"
+                        + "&current=temperature_2m,weather_code,is_day"
                         + "&daily=temperature_2m_max,temperature_2m_min"
                         + "&timezone=auto&forecast_days=1";
                 JSONObject j = new JSONObject(get(url));
@@ -82,16 +128,16 @@ final class Weather {
                 long t = Math.round(cur.getDouble("temperature_2m"));
                 long hi = Math.round(daily.getJSONArray("temperature_2m_max").getDouble(0));
                 long lo = Math.round(daily.getJSONArray("temperature_2m_min").getDouble(0));
-                final String text = t + "°  " + describe(cur.getInt("weather_code"))
-                        + "  ·  H " + hi + "°  L " + lo + "°"
-                        + (city.isEmpty() ? "" : "  ·  " + city);
+                int code = cur.getInt("weather_code");
+                final Reading reading = new Reading(t, describe(code), hi, lo, city, code,
+                        cur.optInt("is_day", 1) == 1);
                 final String tz = j.optString("timezone", "");
-                p.edit().putString(Prefs.WEATHER_TEXT, text)
+                p.edit().putString(Prefs.WEATHER_TEXT, reading.store())
                         .putString(Prefs.TIME_ZONE, tz)
                         .putLong(Prefs.WEATHER_AT, System.currentTimeMillis()).apply();
                 act.runOnUiThread(() -> {
                     if (!act.isFinishing()) {
-                        cb.onUpdate(weatherOn ? text : "", clockTzOn ? tz : "");
+                        cb.onUpdate(weatherOn ? reading : null, clockTzOn ? tz : "");
                     }
                 });
             } catch (Exception ignored) {

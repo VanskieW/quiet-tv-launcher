@@ -11,6 +11,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.media.MediaMetadata;
@@ -28,6 +29,8 @@ import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
@@ -41,6 +44,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
@@ -51,13 +55,17 @@ public class MainActivity extends Activity {
     private static final int[] MONOGRAM_COLORS = {
             0xFFC2413A, 0xFF1F5E8C, 0xFF2F7A5B, 0xFFB0661F, 0xFF4A4F8C, 0xFF7A3F7A, 0xFF3F6F7A,
     };
-    /** Each scene is a sky (behind the clock) and a front layer (over it). */
-    private static final int[][] SCENES = {
-            {R.drawable.scene_dusk, R.drawable.scene_dusk_front},
+    /** Times of day, in order: dawn 5-7, day 7-17, dusk 17-19, night 19-5. */
+    private static final String[] SLOTS = {"dawn", "day", "dusk", "night"};
+    /** Drawn stand-ins (sky, hills) for when a slot has no photo in assets/photos. */
+    private static final int[][] DRAWN = {
             {R.drawable.scene_savanna, R.drawable.scene_savanna_front},
-            {R.drawable.scene_lake, R.drawable.scene_lake_front},
             {R.drawable.scene_highlands, R.drawable.scene_highlands_front},
+            {R.drawable.scene_dusk, R.drawable.scene_dusk_front},
+            {R.drawable.scene_lake, R.drawable.scene_lake_front},
     };
+    private static final String[] PHOTO_TYPES = {".jpg", ".jpeg", ".webp", ".png"};
+    private static final long TICK_MS = 5L * 60L * 1000L;
     private static final String[] LIVE_TV_PACKAGES = {
             "com.mediatek.wwtv.tvcenter",
             "com.google.android.tv",
@@ -69,7 +77,21 @@ public class MainActivity extends Activity {
     private View allSection;
     private LinearLayout pinnedRow;
     private LinearLayout grid;
-    private TextView weatherView;
+    private View weatherBlock;
+    private ImageView wxIcon;
+    private TextView wxTemp;
+    private TextView wxDesc;
+    private TextView wxCity;
+    private TextView weatherHint;
+    private ImageView photo;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            applyBackground();
+            handler.postDelayed(this, TICK_MS);
+        }
+    };
     private TextView focusLabel;
     private TextView bubble;
     private TextClock clock;
@@ -129,7 +151,13 @@ public class MainActivity extends Activity {
         allSection = findViewById(R.id.all_section);
         pinnedRow = findViewById(R.id.pinned_row);
         grid = findViewById(R.id.grid);
-        weatherView = findViewById(R.id.weather);
+        weatherBlock = findViewById(R.id.weather_block);
+        wxIcon = findViewById(R.id.wx_icon);
+        wxTemp = findViewById(R.id.wx_temp);
+        wxDesc = findViewById(R.id.wx_desc);
+        wxCity = findViewById(R.id.wx_city);
+        weatherHint = findViewById(R.id.weather_hint);
+        photo = findViewById(R.id.photo);
         focusLabel = findViewById(R.id.focus_label);
         bubble = findViewById(R.id.bubble);
         clock = findViewById(R.id.clock);
@@ -208,14 +236,14 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        applyBackground();
+        handler.removeCallbacks(tick);
+        tick.run();
         askForWifiNameOnce();
         updateNetwork();
         startMedia();
         if (dirty) reload();
-        Weather.refresh(this, (text, timeZone) -> {
-            weatherView.setText(text.isEmpty() ? "" : "  ·  " + text);
-            weatherView.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
+        Weather.refresh(this, (reading, timeZone) -> {
+            showWeather(reading);
             String tz = timeZone.isEmpty() ? null : timeZone;
             clock.setTimeZone(tz);
             date.setTimeZone(tz);
@@ -224,6 +252,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        handler.removeCallbacks(tick);
         stopMedia();
         if (moving != null) finishMove();
         super.onPause();
@@ -257,7 +286,17 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
-    /** Scenes (one per day, sky behind the clock and hills in front), the TV's own wallpaper, or plain dark. */
+    private static int slotForHour(int h) {
+        if (h >= 5 && h < 7) return 0;
+        if (h >= 7 && h < 17) return 1;
+        if (h >= 17 && h < 19) return 2;
+        return 3;
+    }
+
+    /**
+     * Time-of-day background: the slot's photo from assets/photos (dawn, day, dusk, night), else a
+     * drawn scene. Or the TV's own wallpaper, or plain dark, when chosen in settings.
+     */
     private void applyBackground() {
         String mode = getSharedPreferences(Prefs.NAME, MODE_PRIVATE).getString(Prefs.BACKGROUND, Prefs.BG_SCENES);
         int want;
@@ -266,20 +305,82 @@ public class MainActivity extends Activity {
         } else if (Prefs.BG_PLAIN.equals(mode)) {
             want = -3;
         } else {
-            want = Calendar.getInstance().get(Calendar.DAY_OF_YEAR) % SCENES.length;
+            want = slotForHour(Calendar.getInstance().get(Calendar.HOUR_OF_DAY));
         }
         if (want == backgroundShown) return;
         backgroundShown = want;
-        if (want == -2) {
-            background.setBackground(null);
+        if (want < 0) {
+            photo.setImageDrawable(null);
+            photo.setVisibility(View.GONE);
             front.setBackground(null);
-        } else if (want == -3) {
-            background.setBackgroundColor(0xFF0F1115);
-            front.setBackground(null);
-        } else {
-            background.setBackgroundResource(SCENES[want][0]);
-            front.setBackgroundResource(SCENES[want][1]);
+            if (want == -2) background.setBackground(null); else background.setBackgroundColor(0xFF0F1115);
+            return;
         }
+        final int slot = want;
+        final int w = getResources().getDisplayMetrics().widthPixels;
+        final int h = getResources().getDisplayMetrics().heightPixels;
+        new Thread(() -> {
+            final Bitmap bmp = loadPhoto(SLOTS[slot], w, h);
+            runOnUiThread(() -> {
+                if (isFinishing() || backgroundShown != slot) return;
+                if (bmp != null) {
+                    photo.setImageBitmap(bmp);
+                    photo.setVisibility(View.VISIBLE);
+                    background.setBackground(null);
+                    front.setBackground(null);
+                } else {
+                    photo.setImageDrawable(null);
+                    photo.setVisibility(View.GONE);
+                    background.setBackgroundResource(DRAWN[slot][0]);
+                    front.setBackgroundResource(DRAWN[slot][1]);
+                }
+            });
+        }).start();
+    }
+
+    /** Decodes assets/photos/<name>.<jpg|jpeg|webp|png> at about screen size, in 16-bit colour to save memory. */
+    private Bitmap loadPhoto(String name, int w, int h) {
+        for (String type : PHOTO_TYPES) {
+            String path = "photos/" + name + type;
+            try {
+                BitmapFactory.Options o = new BitmapFactory.Options();
+                o.inJustDecodeBounds = true;
+                try (InputStream in = getAssets().open(path)) {
+                    BitmapFactory.decodeStream(in, null, o);
+                }
+                if (o.outWidth <= 0) continue;
+                int sample = 1;
+                while (o.outWidth / (sample * 2) >= w && o.outHeight / (sample * 2) >= h) sample *= 2;
+                BitmapFactory.Options d = new BitmapFactory.Options();
+                d.inSampleSize = sample;
+                d.inPreferredConfig = Bitmap.Config.RGB_565;
+                try (InputStream in = getAssets().open(path)) {
+                    Bitmap b = BitmapFactory.decodeStream(in, null, d);
+                    if (b != null) return b;
+                }
+            } catch (Exception ignored) {
+                // Not there in this format; try the next.
+            }
+        }
+        return null;
+    }
+
+    private void showWeather(Weather.Reading r) {
+        android.content.SharedPreferences p = getSharedPreferences(Prefs.NAME, MODE_PRIVATE);
+        if (r == null) {
+            weatherBlock.setVisibility(View.GONE);
+            boolean on = p.getBoolean(Prefs.WEATHER_ON, true);
+            weatherHint.setText("Finding the weather…");
+            weatherHint.setVisibility(on ? View.VISIBLE : View.GONE);
+            return;
+        }
+        weatherHint.setVisibility(View.GONE);
+        wxIcon.setImageResource(r.icon());
+        wxTemp.setText(r.temp + "°");
+        wxDesc.setText(r.desc + "  ·  H " + r.hi + "°  L " + r.lo + "°");
+        wxCity.setText(r.city);
+        wxCity.setVisibility(r.city.isEmpty() ? View.GONE : View.VISIBLE);
+        weatherBlock.setVisibility(View.VISIBLE);
     }
 
     /** Asks once for the permission Android needs before it reveals the Wi-Fi network's name. */
