@@ -3,7 +3,7 @@
 A small, fast home screen for Android TV. Made for TVs with little memory (it was built on a 1 GB
 Haier Android TV 11), and it works on any Android TV or Google TV running Android 7 or newer.
 
-- A huge clock sitting behind a drawn **scene that changes each day** (or your TV's wallpaper, or plain dark)
+- A large clock and date over a **background that follows the time of day**: dawn, day, dusk and night (or your TV's wallpaper, or plain dark)
 - **Weather and time zone found automatically** from your internet connection, or for a city you type. Weather from [Open-Meteo](https://open-meteo.com) (free, no account), at most every 30 minutes and only while the home screen is open
 - A **dock** of your favourite apps. Hold OK on one to move, remove or hide it
 - **All apps** one press down, as TV banner cards four across
@@ -59,13 +59,17 @@ Undo with `adb shell pm enable <same package>`. Always enable it again **before*
 
 ### Now playing and the Wi-Fi name
 
-Android only shares what's playing with apps that have **notification access**, and the Wi-Fi network's name only with apps that have **location access** (and with Location switched on).
+Android only shares what's playing with apps that have **notification access**, and the Wi-Fi network's name only with apps that have **location access**.
 
 - Now playing: hold the dock's settings button > Now playing > Allow access. Many TVs hide that screen; then run
   `adb shell cmd notification allow_listener io.github.vanskiew.quiettv/io.github.vanskiew.quiettv.NowPlayingListener`
-- Wi-Fi name: Quiet Home asks once on first start. If you said no, press the Wi-Fi button. If the name still doesn't show, turn Location on in the TV's settings.
+- Wi-Fi name: press the Wi-Fi button once and allow. If the name still doesn't show, turn Location on in the TV's settings.
 
 Quiet Home reads no notifications and never locates you with that permission; it only asks the media system what's playing while the home screen is open.
+
+### Time-of-day photos
+
+Put four landscape photos in [`app/src/main/assets/photos/`](app/src/main/assets/photos), named `dawn`, `day`, `dusk` and `night` (`.jpg`, `.webp` or `.png`). On GitHub: open that folder, **Add file > Upload files**, drop them in and commit; the next build includes them. Use 1280x720 or 1920x1080 photos under about 500 KB each, and only ones you may share (your own, or free-licence ones from Unsplash or Pexels). Until a photo is there, a drawn scene stands in.
 
 ## Privacy
 
