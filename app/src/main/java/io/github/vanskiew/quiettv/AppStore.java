@@ -6,6 +6,9 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 
 import java.util.ArrayList;
@@ -24,14 +27,22 @@ final class AppStore {
     static final class App {
         final String pkg;
         final String label;
+        /** Square icon; null when it is blank (see style). */
         final Drawable icon;
+        /** The app's wide TV banner, loaded only when its icon is blank. */
+        final Drawable banner;
+        /** How to show the icon: FILL, FIT or BLANK. */
+        final int style;
         final ComponentName component;
         final boolean leanback;
 
-        App(String pkg, String label, Drawable icon, ComponentName component, boolean leanback) {
+        App(String pkg, String label, Drawable icon, Drawable banner, int style,
+            ComponentName component, boolean leanback) {
             this.pkg = pkg;
             this.label = label;
             this.icon = icon;
+            this.banner = banner;
+            this.style = style;
             this.component = component;
             this.leanback = leanback;
         }
@@ -44,6 +55,13 @@ final class AppStore {
             return i;
         }
     }
+
+    /** Icon fills its circle or square edge to edge. */
+    static final int FILL = 0;
+    /** Icon has transparent corners: draw it smaller on a dark backing. */
+    static final int FIT = 1;
+    /** Icon is empty or plain white (common on TV-only apps): use the banner or a letter. */
+    static final int BLANK = 2;
 
     static final int MAX_PINNED = 10;
     private static final int DEFAULT_PIN_COUNT = 7;
@@ -109,8 +127,49 @@ final class AppStore {
             if (pkg.equals(ctx.getPackageName()) || out.containsKey(pkg) || isBlocked(pkg)) continue;
             CharSequence label = ri.loadLabel(pm);
             Drawable icon = ri.loadIcon(pm);
-            out.put(pkg, new App(pkg, label == null ? pkg : label.toString(), icon,
+            int style = classify(icon);
+            Drawable banner = null;
+            if (style == BLANK) {
+                icon = null;
+                try {
+                    banner = ri.activityInfo.loadBanner(pm);
+                    if (banner == null) banner = pm.getApplicationBanner(pkg);
+                } catch (Exception ignored) {
+                }
+            }
+            out.put(pkg, new App(pkg, label == null ? pkg : label.toString(), icon, banner, style,
                     new ComponentName(pkg, ri.activityInfo.name), leanback));
+        }
+    }
+
+    /** Draws the icon small and looks at it: blank, transparent-cornered, or full. */
+    static int classify(Drawable d) {
+        if (d == null) return BLANK;
+        final int n = 32;
+        Bitmap b = null;
+        try {
+            b = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(b);
+            android.graphics.Rect old = d.copyBounds();
+            d.setBounds(0, 0, n, n);
+            d.draw(c);
+            d.setBounds(old);
+            int empty = 0;
+            for (int y = 0; y < n; y++) {
+                for (int x = 0; x < n; x++) {
+                    int px = b.getPixel(x, y);
+                    if (Color.alpha(px) < 24
+                            || (Color.red(px) > 232 && Color.green(px) > 232 && Color.blue(px) > 232)) {
+                        empty++;
+                    }
+                }
+            }
+            if (empty >= n * n * 9 / 10) return BLANK;
+            return Color.alpha(b.getPixel(1, 1)) < 40 ? FIT : FILL;
+        } catch (RuntimeException e) {
+            return FIT;
+        } finally {
+            if (b != null) b.recycle();
         }
     }
 

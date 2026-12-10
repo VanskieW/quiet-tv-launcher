@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <View
+        android:id="@+id/background"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+<ScrollView
     android:id="@+id/scroll"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -89,6 +98,7 @@
                     android:textSize="96sp" />
 
                 <TextClock
+                    android:id="@+id/date"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
@@ -111,38 +121,58 @@
             </LinearLayout>
 
             <LinearLayout
-                android:layout_width="match_parent"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_gravity="bottom"
-                android:layout_marginBottom="30dp"
+                android:layout_gravity="bottom|center_horizontal"
+                android:layout_marginBottom="24dp"
                 android:clipChildren="false"
+                android:gravity="center_horizontal"
                 android:orientation="vertical">
 
-                <HorizontalScrollView
-                    android:layout_width="match_parent"
+                <FrameLayout
+                    android:id="@+id/dock_wrap"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:clipChildren="false"
-                    android:clipToPadding="false"
-                    android:overScrollMode="never"
-                    android:paddingStart="54dp"
-                    android:paddingTop="8dp"
-                    android:paddingEnd="54dp"
-                    android:paddingBottom="8dp"
-                    android:scrollbars="none">
+                    android:clipChildren="false">
+
+                    <TextView
+                        android:id="@+id/bubble"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bubble_bg"
+                        android:paddingStart="10dp"
+                        android:paddingTop="3dp"
+                        android:paddingEnd="10dp"
+                        android:paddingBottom="3dp"
+                        android:singleLine="true"
+                        android:textColor="#FF0F1115"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        android:visibility="invisible" />
 
                     <LinearLayout
                         android:id="@+id/pinned_row"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:layout_marginTop="32dp"
+                        android:background="@drawable/dock_bg"
                         android:clipChildren="false"
-                        android:orientation="horizontal" />
-                </HorizontalScrollView>
+                        android:clipToPadding="false"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="16dp"
+                        android:paddingTop="9dp"
+                        android:paddingEnd="4dp"
+                        android:paddingBottom="9dp" />
+                </FrameLayout>
 
                 <TextView
+                    android:id="@+id/focus_label"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="54dp"
-                    android:layout_marginTop="6dp"
+                    android:layout_marginTop="10dp"
+                    android:shadowColor="#66000000"
+                    android:shadowRadius="6"
                     android:text="@string/hint"
                     android:textColor="@color/text_dim"
                     android:textSize="12sp" />
@@ -153,7 +183,7 @@
             android:id="@+id/all_section"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="#F00F1115"
+            android:background="#A60A0B0E"
             android:clipChildren="false"
             android:minHeight="540dp"
             android:orientation="vertical"
@@ -165,11 +195,13 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
+                android:layout_marginBottom="16dp"
                 android:letterSpacing="0.15"
+                android:shadowColor="#99000000"
+                android:shadowRadius="4"
                 android:text="@string/all_apps"
-                android:textColor="@color/text_label"
-                android:textSize="10sp"
+                android:textColor="@color/text_dim"
+                android:textSize="12sp"
                 android:textStyle="bold" />
 
             <LinearLayout
@@ -181,3 +213,4 @@
         </LinearLayout>
     </LinearLayout>
 </ScrollView>
+</FrameLayout>

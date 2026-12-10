@@ -8,6 +8,7 @@ import android.os.Bundle;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.RadioGroup;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -23,20 +24,51 @@ public class SettingsActivity extends Activity {
 
         final EditText city = findViewById(R.id.city);
         final CheckBox weatherOn = findViewById(R.id.weather_on);
+        final CheckBox clockTz = findViewById(R.id.clock_tz);
+        final RadioGroup background = findViewById(R.id.background);
         final Button save = findViewById(R.id.save);
+        TextView now = findViewById(R.id.location_now);
+
         city.setText(prefs.getString(Prefs.CITY, ""));
         weatherOn.setChecked(prefs.getBoolean(Prefs.WEATHER_ON, true));
+        clockTz.setChecked(prefs.getBoolean(Prefs.CLOCK_TZ_ON, true));
+        String bg = prefs.getString(Prefs.BACKGROUND, Prefs.BG_SCENES);
+        background.check(Prefs.BG_WALLPAPER.equals(bg) ? R.id.bg_wallpaper
+                : Prefs.BG_PLAIN.equals(bg) ? R.id.bg_plain : R.id.bg_scenes);
+
+        String manual = prefs.getString(Prefs.CITY, "");
+        String auto = prefs.getString(Prefs.AUTO_CITY, "");
+        String tz = prefs.getString(Prefs.TIME_ZONE, "");
+        now.setText((manual.isEmpty()
+                ? "Detected from your internet connection" + (auto.isEmpty() ? "" : ": " + auto)
+                : "Set by you: " + manual)
+                + (tz.isEmpty() ? "" : "  ·  time zone " + tz));
 
         save.setOnClickListener(v -> {
             final String name = city.getText().toString().trim();
-            final boolean on = weatherOn.isChecked();
-            if (name.isEmpty() || !on) {
-                prefs.edit().putBoolean(Prefs.WEATHER_ON, on).remove(Prefs.WEATHER_TEXT)
-                        .putLong(Prefs.WEATHER_AT, 0L).apply();
+            final String bgChoice = background.getCheckedRadioButtonId() == R.id.bg_wallpaper ? Prefs.BG_WALLPAPER
+                    : background.getCheckedRadioButtonId() == R.id.bg_plain ? Prefs.BG_PLAIN : Prefs.BG_SCENES;
+            SharedPreferences.Editor e = prefs.edit()
+                    .putBoolean(Prefs.WEATHER_ON, weatherOn.isChecked())
+                    .putBoolean(Prefs.CLOCK_TZ_ON, clockTz.isChecked())
+                    .putString(Prefs.BACKGROUND, bgChoice)
+                    .remove(Prefs.WEATHER_TEXT)
+                    .putLong(Prefs.WEATHER_AT, 0L);
+
+            if (name.isEmpty()) {
+                // Back to automatic: forget the typed city and look the location up again.
+                e.remove(Prefs.CITY).remove(Prefs.LAT).remove(Prefs.LON).putLong(Prefs.AUTO_AT, 0L).apply();
+                toast("Saved. Location will come from your internet connection.");
+                finish();
+                return;
+            }
+            if (name.equals(prefs.getString(Prefs.CITY, "")) && !prefs.getString(Prefs.LAT, "").isEmpty()) {
+                e.apply();
                 toast("Saved");
                 finish();
                 return;
             }
+            e.apply();
             save.setEnabled(false);
             Weather.findPlace(this, name, new Weather.PlaceCallback() {
                 @Override
@@ -45,11 +77,11 @@ public class SettingsActivity extends Activity {
                             .putString(Prefs.CITY, label.contains(",") ? label.substring(0, label.indexOf(',')) : label)
                             .putString(Prefs.LAT, lat)
                             .putString(Prefs.LON, lon)
-                            .putBoolean(Prefs.WEATHER_ON, true)
                             .remove(Prefs.WEATHER_TEXT)
+                            .remove(Prefs.TIME_ZONE)
                             .putLong(Prefs.WEATHER_AT, 0L)
                             .apply();
-                    toast("Weather set to " + label);
+                    toast("Location set to " + label);
                     finish();
                 }
 
@@ -73,7 +105,7 @@ public class SettingsActivity extends Activity {
         TextView version = findViewById(R.id.version);
         try {
             PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
-            version.setText("Quiet Home " + pi.versionName + " · github.com/VanskieW/quiet-tv-launcher");
+            version.setText("Quiet Home " + pi.versionName + "  ·  github.com/VanskieW/quiet-tv-launcher");
         } catch (Exception ignored) {
         }
     }

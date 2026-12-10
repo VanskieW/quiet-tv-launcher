@@ -12,23 +12,23 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Weather location"
+            android:text="Location"
             android:textSize="18sp"
             android:textStyle="bold" />
 
         <TextView
+            android:id="@+id/location_now"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Type your city and press Save. Weather comes from Open-Meteo, at most every 30 minutes and only while this home screen is open. No account, no tracking."
             android:textSize="13sp" />
 
         <EditText
             android:id="@+id/city"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:hint="City, e.g. Nairobi"
+            android:layout_marginTop="8dp"
+            android:hint="Leave empty to detect from your internet connection"
             android:inputType="textCapWords"
             android:singleLine="true" />
 
@@ -39,11 +39,50 @@
             android:layout_marginTop="8dp"
             android:text="Show weather" />
 
+        <CheckBox
+            android:id="@+id/clock_tz"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Clock uses this location's time zone" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="Background"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <RadioGroup
+            android:id="@+id/background"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp">
+
+            <RadioButton
+                android:id="@+id/bg_scenes"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Scenes (a new one each day)" />
+
+            <RadioButton
+                android:id="@+id/bg_wallpaper"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="The TV's wallpaper" />
+
+            <RadioButton
+                android:id="@+id/bg_plain"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Plain dark" />
+        </RadioGroup>
+
         <Button
             android:id="@+id/save"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="16dp"
             android:text="Save" />
 
         <TextView
@@ -68,10 +107,17 @@
             android:text="Reset the app row" />
 
         <TextView
-            android:id="@+id/version"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="28dp"
+            android:text="Weather comes from Open-Meteo. With no city typed, your approximate location comes from ipinfo.io, using your internet connection's address, at most twice a day. Nothing else leaves the TV."
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/version"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
             android:textSize="12sp" />
     </LinearLayout>
 </ScrollView>
