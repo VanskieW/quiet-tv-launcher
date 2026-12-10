@@ -3,6 +3,7 @@ package io.github.vanskiew.quiettv;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.NotificationManager;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
@@ -25,6 +26,7 @@ import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.KeyEvent;
@@ -45,12 +47,16 @@ import java.util.List;
 
 public class MainActivity extends Activity {
 
-    private static final int GRID_COLUMNS = 5;
+    private static final int GRID_COLUMNS = 4;
     private static final int[] MONOGRAM_COLORS = {
             0xFFC2413A, 0xFF1F5E8C, 0xFF2F7A5B, 0xFFB0661F, 0xFF4A4F8C, 0xFF7A3F7A, 0xFF3F6F7A,
     };
-    private static final int[] SCENES = {
-            R.drawable.scene_dusk, R.drawable.scene_savanna, R.drawable.scene_lake, R.drawable.scene_highlands,
+    /** Each scene is a sky (behind the clock) and a front layer (over it). */
+    private static final int[][] SCENES = {
+            {R.drawable.scene_dusk, R.drawable.scene_dusk_front},
+            {R.drawable.scene_savanna, R.drawable.scene_savanna_front},
+            {R.drawable.scene_lake, R.drawable.scene_lake_front},
+            {R.drawable.scene_highlands, R.drawable.scene_highlands_front},
     };
     private static final String[] LIVE_TV_PACKAGES = {
             "com.mediatek.wwtv.tvcenter",
@@ -69,6 +75,8 @@ public class MainActivity extends Activity {
     private TextClock clock;
     private TextClock date;
     private View background;
+    private View front;
+    private TextView appCount;
     private int backgroundShown = -1;
     private boolean dirty = true;
     private String focusAfterReload;
@@ -127,6 +135,8 @@ public class MainActivity extends Activity {
         clock = findViewById(R.id.clock);
         date = findViewById(R.id.date);
         background = findViewById(R.id.background);
+        front = findViewById(R.id.front);
+        appCount = findViewById(R.id.app_count);
         wifiButton = findViewById(R.id.btn_wifi);
         nowPlaying = findViewById(R.id.now_playing);
         npArt = findViewById(R.id.np_art);
@@ -157,17 +167,10 @@ public class MainActivity extends Activity {
 
         View inputs = findViewById(R.id.btn_inputs);
         inputs.setOnClickListener(v -> showInputs());
-        View settings = findViewById(R.id.btn_settings);
-        settings.setOnClickListener(v -> openTvSettings());
-        settings.setOnLongClickListener(v -> {
-            startActivity(new Intent(this, SettingsActivity.class));
-            return true;
-        });
         View.OnFocusChangeListener toTop = (v, has) -> {
             if (has) scroll.smoothScrollTo(0, 0);
         };
         inputs.setOnFocusChangeListener(toTop);
-        settings.setOnFocusChangeListener(toTop);
         wifiButton.setOnFocusChangeListener(toTop);
         wifiButton.setOnClickListener(v -> onWifiClicked());
 
@@ -206,11 +209,12 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         applyBackground();
+        askForWifiNameOnce();
         updateNetwork();
         startMedia();
         if (dirty) reload();
         Weather.refresh(this, (text, timeZone) -> {
-            weatherView.setText(text);
+            weatherView.setText(text.isEmpty() ? "" : "  ·  " + text);
             weatherView.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
             String tz = timeZone.isEmpty() ? null : timeZone;
             clock.setTimeZone(tz);
@@ -253,26 +257,38 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
-    /** Scenes (one per day), the TV's own wallpaper, or plain dark. */
+    /** Scenes (one per day, sky behind the clock and hills in front), the TV's own wallpaper, or plain dark. */
     private void applyBackground() {
         String mode = getSharedPreferences(Prefs.NAME, MODE_PRIVATE).getString(Prefs.BACKGROUND, Prefs.BG_SCENES);
         int want;
         if (Prefs.BG_WALLPAPER.equals(mode)) {
-            want = 0;
+            want = -2;
         } else if (Prefs.BG_PLAIN.equals(mode)) {
-            want = 1;
+            want = -3;
         } else {
-            want = SCENES[Calendar.getInstance().get(Calendar.DAY_OF_YEAR) % SCENES.length];
+            want = Calendar.getInstance().get(Calendar.DAY_OF_YEAR) % SCENES.length;
         }
         if (want == backgroundShown) return;
         backgroundShown = want;
-        if (want == 0) {
+        if (want == -2) {
             background.setBackground(null);
-        } else if (want == 1) {
+            front.setBackground(null);
+        } else if (want == -3) {
             background.setBackgroundColor(0xFF0F1115);
+            front.setBackground(null);
         } else {
-            background.setBackgroundResource(want);
+            background.setBackgroundResource(SCENES[want][0]);
+            front.setBackgroundResource(SCENES[want][1]);
         }
+    }
+
+    /** Asks once for the permission Android needs before it reveals the Wi-Fi network's name. */
+    private void askForWifiNameOnce() {
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) return;
+        android.content.SharedPreferences p = getSharedPreferences(Prefs.NAME, MODE_PRIVATE);
+        if (p.getBoolean(Prefs.ASKED_LOCATION, false)) return;
+        p.edit().putBoolean(Prefs.ASKED_LOCATION, true).apply();
+        requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, 7);
     }
 
     private void goHomeRow() {
@@ -305,9 +321,11 @@ public class MainActivity extends Activity {
             });
             pinnedRow.addView(tile);
         }
+        pinnedRow.addView(settingsTile(inflater));
 
         grid.removeAllViews();
         List<AppStore.App> visible = store.visible(all);
+        appCount.setText(visible.size() + " apps  ·  hold OK to add to the dock or hide");
         LinearLayout row = null;
         for (int i = 0; i < visible.size(); i++) {
             if (i % GRID_COLUMNS == 0) {
@@ -316,11 +334,11 @@ public class MainActivity extends Activity {
                 row.setClipChildren(false);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                lp.bottomMargin = dp(14);
+                lp.bottomMargin = dp(18);
                 grid.addView(row, lp);
             }
             final AppStore.App app = visible.get(i);
-            View tile = inflater.inflate(R.layout.item_icon, row, false);
+            View tile = inflater.inflate(R.layout.item_banner, row, false);
             bindTile(tile, app, true);
             tile.setOnLongClickListener(v -> {
                 gridMenu(app);
@@ -351,22 +369,21 @@ public class MainActivity extends Activity {
     }
 
     private void bindTile(final View tile, final AppStore.App app, final boolean inGrid) {
-        showIcon(tile, app, !inGrid);
+        if (inGrid) showBanner(tile, app); else showIcon(tile, app, true);
         tile.setTag(app.pkg);
         tile.setContentDescription(app.label);
         tile.setOnClickListener(v -> launch(app));
 
         final TextView label = inGrid ? (TextView) tile.findViewById(R.id.label) : null;
-        final View dot = inGrid ? tile.findViewById(R.id.dot) : null;
         if (label != null) label.setText(app.label);
 
         tile.setOnFocusChangeListener((v, has) -> {
-            float s = has ? (inGrid ? 1.08f : 1.18f) : 1f;
+            float s = has ? (inGrid ? 1.06f : 1.18f) : 1f;
             v.animate().scaleX(s).scaleY(s).setDuration(120).start();
             if (inGrid) {
                 label.setTextColor(has ? 0xFFFFFFFF : getResources().getColor(R.color.text_dim, null));
                 label.setTypeface(null, has ? Typeface.BOLD : Typeface.NORMAL);
-                dot.setVisibility(has ? View.VISIBLE : View.INVISIBLE);
+                v.setElevation(has ? dp(10) : 0);
                 if (has) scrollToShow(v);
             } else if (has) {
                 scroll.smoothScrollTo(0, 0);
@@ -380,6 +397,62 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** The last dock item: press for the TV's settings, hold for Quiet Home's own. */
+    private View settingsTile(LayoutInflater inflater) {
+        View tile = inflater.inflate(R.layout.item_dock, pinnedRow, false);
+        ImageView iv = tile.findViewById(R.id.icon);
+        iv.setImageResource(R.drawable.ic_settings);
+        iv.setScaleType(ImageView.ScaleType.CENTER);
+        tile.setContentDescription(getString(R.string.settings));
+        tile.setOnClickListener(v -> openTvSettings());
+        tile.setOnLongClickListener(v -> {
+            if (moving == null) startActivity(new Intent(this, SettingsActivity.class));
+            return true;
+        });
+        tile.setOnFocusChangeListener((v, has) -> {
+            float s = has ? 1.18f : 1f;
+            v.animate().scaleX(s).scaleY(s).setDuration(120).start();
+            if (has) {
+                scroll.smoothScrollTo(0, 0);
+                showBubble(v, "Settings  ·  hold for Quiet Home");
+            } else {
+                pinnedRow.post(() -> {
+                    View f = getCurrentFocus();
+                    if (f == null || f.getParent() != pinnedRow) bubble.setVisibility(View.INVISIBLE);
+                });
+            }
+        });
+        tile.setOnKeyListener((v, keyCode, event) -> {
+            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && event.getAction() == KeyEvent.ACTION_DOWN) {
+                focusGrid(0);
+                return true;
+            }
+            return false;
+        });
+        return tile;
+    }
+
+    /** All apps card: the app's TV banner, else its icon (or first letter) on a dark card. */
+    private void showBanner(View tile, AppStore.App app) {
+        ImageView banner = tile.findViewById(R.id.banner);
+        ImageView icon = tile.findViewById(R.id.icon);
+        TextView mono = tile.findViewById(R.id.monogram);
+        banner.setClipToOutline(true);
+        icon.setVisibility(View.GONE);
+        mono.setVisibility(View.GONE);
+        if (app.banner != null) {
+            banner.setImageDrawable(app.banner);
+        } else if (app.icon != null) {
+            banner.setImageDrawable(null);
+            icon.setImageDrawable(app.icon);
+            icon.setVisibility(View.VISIBLE);
+        } else {
+            banner.setImageDrawable(null);
+            mono.setText(app.label.isEmpty() ? "?" : app.label.substring(0, 1).toUpperCase());
+            mono.setVisibility(View.VISIBLE);
+        }
+    }
+
     /** The app's name in a small label above its dock icon. */
     private void showBubble(final View item, CharSequence name) {
         bubble.setText(name);
@@ -390,7 +463,7 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** Fills a dock circle or grid square with the app's icon, banner or first letter. */
+    /** Fills a dock circle with the app's icon, banner or first letter. */
     private void showIcon(View tile, AppStore.App app, boolean round) {
         ImageView iv = tile.findViewById(R.id.icon);
         TextView mono = tile.findViewById(R.id.monogram);
@@ -421,7 +494,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Keeps a focused All apps tile on screen, with the section title visible where possible. */
+    /** Keeps a focused All apps card on screen, with the section title visible where possible. */
     private void scrollToShow(View tile) {
         View row = (View) tile.getParent();
         int rowTop = allSection.getTop() + grid.getTop() + row.getTop();
@@ -502,6 +575,7 @@ public class MainActivity extends Activity {
         int j = i + delta;
         if (i < 0 || j < 0 || j >= pinnedRow.getChildCount()) return;
         View other = pinnedRow.getChildAt(j);
+        if (other.getTag() == null) return;
         pinnedRow.removeViewAt(j);
         pinnedRow.addView(other, i);
         moving.requestFocus();
@@ -519,7 +593,7 @@ public class MainActivity extends Activity {
         }
         store.setPinned(order);
         tile.animate().scaleX(1.18f).scaleY(1.18f).translationY(0).setDuration(120).start();
-        focusLabel.setText(R.string.hint);
+        focusLabel.setText(hasMediaAccess(this) ? R.string.hint : R.string.hint_media);
         showBubble(tile, tile.getContentDescription());
     }
 
@@ -611,16 +685,25 @@ public class MainActivity extends Activity {
     }
 
     static boolean hasMediaAccess(Context ctx) {
+        ComponentName me = new ComponentName(ctx, NowPlayingListener.class);
+        if (Build.VERSION.SDK_INT >= 27) {
+            try {
+                NotificationManager nm = ctx.getSystemService(NotificationManager.class);
+                if (nm != null) return nm.isNotificationListenerAccessGranted(me);
+            } catch (RuntimeException ignored) {
+            }
+        }
         String enabled = Settings.Secure.getString(ctx.getContentResolver(), "enabled_notification_listeners");
-        return enabled != null
-                && enabled.contains(new ComponentName(ctx, NowPlayingListener.class).flattenToString());
+        return enabled != null && enabled.contains(me.flattenToString());
     }
 
     private void startMedia() {
         if (!hasMediaAccess(this)) {
             nowPlaying.setVisibility(View.GONE);
+            focusLabel.setText(R.string.hint_media);
             return;
         }
+        if (moving == null) focusLabel.setText(R.string.hint);
         try {
             sessions = (MediaSessionManager) getSystemService(Context.MEDIA_SESSION_SERVICE);
             sessions.addOnActiveSessionsChangedListener(sessionsListener, listenerName());

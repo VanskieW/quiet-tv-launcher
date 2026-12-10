@@ -29,7 +29,7 @@ final class AppStore {
         final String label;
         /** Square icon; null when it is blank (see style). */
         final Drawable icon;
-        /** The app's wide TV banner, loaded only when its icon is blank. */
+        /** The app's wide TV banner, or null when it has none. */
         final Drawable banner;
         /** How to show the icon: FILL, FIT or BLANK. */
         final int style;
@@ -128,9 +128,9 @@ final class AppStore {
             CharSequence label = ri.loadLabel(pm);
             Drawable icon = ri.loadIcon(pm);
             int style = classify(icon);
+            if (style == BLANK) icon = null;
             Drawable banner = null;
-            if (style == BLANK) {
-                icon = null;
+            if (leanback) {
                 try {
                     banner = ri.activityInfo.loadBanner(pm);
                     if (banner == null) banner = pm.getApplicationBanner(pkg);
