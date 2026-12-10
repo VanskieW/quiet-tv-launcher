@@ -48,6 +48,27 @@
                 android:orientation="horizontal">
 
                 <Button
+                    android:id="@+id/btn_wifi"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    android:layout_marginEnd="9dp"
+                    android:background="@drawable/pill_bg"
+                    android:drawableStart="@drawable/ic_wifi"
+                    android:drawablePadding="6dp"
+                    android:ellipsize="end"
+                    android:maxWidth="180dp"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
+                    android:singleLine="true"
+                    android:stateListAnimator="@null"
+                    android:text="Wi-Fi"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text"
+                    android:textSize="12sp" />
+
+                <Button
                     android:id="@+id/btn_inputs"
                     android:layout_width="wrap_content"
                     android:layout_height="36dp"
@@ -118,6 +139,75 @@
                     android:shadowRadius="6"
                     android:textColor="#E6E8EB"
                     android:textSize="15sp" />
+
+                <LinearLayout
+                    android:id="@+id/now_playing"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="18dp"
+                    android:background="@drawable/card_bg"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="8dp"
+                    android:visibility="gone">
+
+                    <ImageView
+                        android:id="@+id/np_art"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:background="@drawable/art_bg"
+                        android:focusable="true"
+                        android:importantForAccessibility="no"
+                        android:scaleType="centerCrop" />
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp"
+                        android:layout_marginEnd="12dp"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/np_title"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:maxWidth="240dp"
+                            android:singleLine="true"
+                            android:textColor="@color/text"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/np_sub"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:maxWidth="240dp"
+                            android:singleLine="true"
+                            android:textColor="@color/text_dim"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <ImageButton
+                        android:id="@+id/np_play"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
+                        android:layout_marginEnd="6dp"
+                        android:background="@drawable/pill_bg"
+                        android:contentDescription="@string/play_pause"
+                        android:scaleType="center"
+                        android:src="@drawable/ic_pause" />
+
+                    <ImageButton
+                        android:id="@+id/np_next"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
+                        android:background="@drawable/pill_bg"
+                        android:contentDescription="@string/next"
+                        android:scaleType="center"
+                        android:src="@drawable/ic_next" />
+                </LinearLayout>
             </LinearLayout>
 
             <LinearLayout

@@ -2,9 +2,11 @@ package io.github.vanskiew.quiettv;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -93,6 +95,17 @@ public class SettingsActivity extends Activity {
             });
         });
 
+        findViewById(R.id.np_access).setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+            } catch (Exception ex) {
+                TextView status = findViewById(R.id.np_status);
+                status.setText("This TV hides that screen. From a computer on the same Wi-Fi, run:\n"
+                        + "adb shell cmd notification allow_listener " + getPackageName()
+                        + "/" + NowPlayingListener.class.getName());
+            }
+        });
+
         findViewById(R.id.unhide).setOnClickListener(v -> {
             new AppStore(this).unhideAll();
             toast("Hidden apps are back in All apps");
@@ -107,6 +120,20 @@ public class SettingsActivity extends Activity {
             PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
             version.setText("Quiet Home " + pi.versionName + "  ·  github.com/VanskieW/quiet-tv-launcher");
         } catch (Exception ignored) {
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        TextView status = findViewById(R.id.np_status);
+        if (MainActivity.hasMediaAccess(this)) {
+            status.setText("On. The home screen shows what Spotify, YouTube and other apps are playing.");
+        } else {
+            status.setText("Off. Android only shares what's playing with apps given notification access. "
+                    + "Press Allow access. If your TV has no such screen, run this from a computer on the same Wi-Fi:\n"
+                    + "adb shell cmd notification allow_listener " + getPackageName()
+                    + "/" + NowPlayingListener.class.getName());
         }
     }
 

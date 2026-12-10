@@ -239,6 +239,11 @@ final class AppStore {
         writeList(Prefs.PINNED, pins);
     }
 
+    /** Saves a new dock order (package names, left to right). */
+    void setPinned(List<String> pkgs) {
+        writeList(Prefs.PINNED, new ArrayList<>(pkgs));
+    }
+
     void resetPins() {
         prefs.edit().remove(Prefs.PINNED).apply();
     }
