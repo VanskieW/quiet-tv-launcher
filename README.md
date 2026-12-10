@@ -1,12 +1,12 @@
 # Quiet Home
 
 A small, fast home screen for Android TV. Made for TVs with little memory (it was built on a 1 GB
-Haier Android TV 11), and it works on any Android TV or Google TV running Android 5 or newer.
+Haier Android TV 11), and it works on any Android TV or Google TV running Android 7 or newer.
 
-- Your Android **system wallpaper** behind a big clock and date
-- **Weather** for your city from [Open-Meteo](https://open-meteo.com) (free, no account), checked at most every 30 minutes and only while the home screen is open
-- One **row of your apps**. Hold OK on a tile to move, remove or hide it
-- **All apps** one press down
+- A big clock and date over a drawn **scene that changes each day** (or your TV's wallpaper, or plain dark)
+- **Weather and time zone found automatically** from your internet connection, or for a city you type. Weather from [Open-Meteo](https://open-meteo.com) (free, no account), at most every 30 minutes and only while the home screen is open
+- A **dock** of your favourite apps. Hold OK on one to move, remove or hide it
+- **All apps** one press down, as large floating icons
 - **Inputs** button that goes straight to HDMI, AV or the tuner
 - No ads, no tracking, no accounts, no background services. Never lists factory or test menus
 
@@ -51,9 +51,15 @@ Undo with `adb shell pm enable <same package>`. Always enable it again **before*
 
 ## Use
 
-- **Weather:** hold the Settings button (top right) and type your city.
+- **Location, weather and background:** hold the Settings button (top right). Leave the city empty to detect it from your connection.
 - **Settings button:** press for the TV's settings, hold for Quiet Home's own.
-- **Back** and **Home** return to the app row.
+- **Back** and **Home** return to the dock.
+
+## Privacy
+
+With no city typed, Quiet Home asks [ipinfo.io](https://ipinfo.io) (falling back to [ipwho.is](https://ipwho.is)) for your approximate location, using your connection's public address, at most twice a day. Weather requests go to Open-Meteo with that location. Nothing else leaves the TV: no analytics, no accounts.
+
+IP location can be off by a city or more, and a VPN moves it. Type your city in settings if it's wrong.
 
 ## Build it yourself
 
