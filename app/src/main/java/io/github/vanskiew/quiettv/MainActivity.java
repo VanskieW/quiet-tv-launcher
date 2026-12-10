@@ -1,23 +1,37 @@
 package io.github.vanskiew.quiettv;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.media.MediaMetadata;
+import android.media.session.MediaController;
+import android.media.session.MediaSessionManager;
+import android.media.session.PlaybackState;
 import android.media.tv.TvContract;
 import android.media.tv.TvInputInfo;
 import android.media.tv.TvInputManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
+import android.net.wifi.WifiInfo;
+import android.net.wifi.WifiManager;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.widget.Button;
+import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.TextClock;
 import android.widget.LinearLayout;
@@ -59,6 +73,37 @@ public class MainActivity extends Activity {
     private boolean dirty = true;
     private String focusAfterReload;
 
+    /** The dock tile being moved, while move mode is on. */
+    private View moving;
+
+    private Button wifiButton;
+    private ConnectivityManager.NetworkCallback networkCallback;
+
+    private View nowPlaying;
+    private ImageView npArt;
+    private TextView npTitle;
+    private TextView npSub;
+    private ImageButton npPlay;
+    private MediaSessionManager sessions;
+    private MediaController current;
+    private final MediaController.Callback mediaCallback = new MediaController.Callback() {
+        @Override
+        public void onPlaybackStateChanged(PlaybackState state) {
+            showNowPlaying();
+        }
+
+        @Override
+        public void onMetadataChanged(MediaMetadata metadata) {
+            showNowPlaying();
+        }
+
+        @Override
+        public void onSessionDestroyed() {
+            pickSession();
+        }
+    };
+    private final MediaSessionManager.OnActiveSessionsChangedListener sessionsListener = list -> pickSession();
+
     private final BroadcastReceiver packageReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
@@ -82,6 +127,29 @@ public class MainActivity extends Activity {
         clock = findViewById(R.id.clock);
         date = findViewById(R.id.date);
         background = findViewById(R.id.background);
+        wifiButton = findViewById(R.id.btn_wifi);
+        nowPlaying = findViewById(R.id.now_playing);
+        npArt = findViewById(R.id.np_art);
+        npTitle = findViewById(R.id.np_title);
+        npSub = findViewById(R.id.np_sub);
+        npPlay = findViewById(R.id.np_play);
+        npPlay.setOnClickListener(v -> {
+            if (current == null) return;
+            PlaybackState st = current.getPlaybackState();
+            if (st != null && st.getState() == PlaybackState.STATE_PLAYING) {
+                current.getTransportControls().pause();
+            } else {
+                current.getTransportControls().play();
+            }
+        });
+        findViewById(R.id.np_next).setOnClickListener(v -> {
+            if (current != null) current.getTransportControls().skipToNext();
+        });
+        npArt.setOnClickListener(v -> {
+            if (current == null) return;
+            Intent open = launchIntentFor(current.getPackageName());
+            if (open != null) startActivity(open);
+        });
 
         View home = findViewById(R.id.home_section);
         home.getLayoutParams().height = getResources().getDisplayMetrics().heightPixels;
@@ -100,6 +168,31 @@ public class MainActivity extends Activity {
         };
         inputs.setOnFocusChangeListener(toTop);
         settings.setOnFocusChangeListener(toTop);
+        wifiButton.setOnFocusChangeListener(toTop);
+        wifiButton.setOnClickListener(v -> onWifiClicked());
+
+        try {
+            ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+            networkCallback = new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(Network network) {
+                    runOnUiThread(MainActivity.this::updateNetwork);
+                }
+
+                @Override
+                public void onLost(Network network) {
+                    runOnUiThread(MainActivity.this::updateNetwork);
+                }
+
+                @Override
+                public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
+                    runOnUiThread(MainActivity.this::updateNetwork);
+                }
+            };
+            cm.registerDefaultNetworkCallback(networkCallback);
+        } catch (RuntimeException e) {
+            networkCallback = null;
+        }
 
         IntentFilter f = new IntentFilter();
         f.addAction(Intent.ACTION_PACKAGE_ADDED);
@@ -113,6 +206,8 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         applyBackground();
+        updateNetwork();
+        startMedia();
         if (dirty) reload();
         Weather.refresh(this, (text, timeZone) -> {
             weatherView.setText(text);
@@ -121,6 +216,13 @@ public class MainActivity extends Activity {
             clock.setTimeZone(tz);
             date.setTimeZone(tz);
         });
+    }
+
+    @Override
+    protected void onPause() {
+        stopMedia();
+        if (moving != null) finishMove();
+        super.onPause();
     }
 
     @Override
@@ -141,6 +243,12 @@ public class MainActivity extends Activity {
         try {
             unregisterReceiver(packageReceiver);
         } catch (IllegalArgumentException ignored) {
+        }
+        if (networkCallback != null) {
+            try {
+                getSystemService(ConnectivityManager.class).unregisterNetworkCallback(networkCallback);
+            } catch (RuntimeException ignored) {
+            }
         }
         super.onDestroy();
     }
@@ -185,7 +293,7 @@ public class MainActivity extends Activity {
             View tile = inflater.inflate(R.layout.item_dock, pinnedRow, false);
             bindTile(tile, app, false);
             tile.setOnLongClickListener(v -> {
-                pinnedMenu(app);
+                if (moving == null) pinnedMenu(app, tile);
                 return true;
             });
             tile.setOnKeyListener((v, keyCode, event) -> {
@@ -363,21 +471,263 @@ public class MainActivity extends Activity {
         return i;
     }
 
-    private void pinnedMenu(final AppStore.App app) {
-        String[] items = {"Move left", "Move right", "Remove from the dock", "Hide app", "App info"};
+    private void pinnedMenu(final AppStore.App app, final View tile) {
+        String[] items = {"Move", "Remove from the dock", "Hide app", "App info"};
         new AlertDialog.Builder(this)
                 .setTitle(app.label)
                 .setItems(items, (d, which) -> {
                     switch (which) {
-                        case 0: store.move(app.pkg, -1); focusAfterReload = app.pkg; break;
-                        case 1: store.move(app.pkg, 1); focusAfterReload = app.pkg; break;
-                        case 2: store.unpin(app.pkg); break;
-                        case 3: store.hide(app.pkg); break;
+                        case 0: startMove(tile); return;
+                        case 1: store.unpin(app.pkg); break;
+                        case 2: store.hide(app.pkg); break;
                         default: appInfo(app.pkg); return;
                     }
                     reload();
                 })
                 .show();
+    }
+
+    // ---- move mode: the left and right arrows carry the app along the dock, OK drops it ----
+
+    private void startMove(View tile) {
+        moving = tile;
+        tile.requestFocus();
+        tile.animate().scaleX(1.3f).scaleY(1.3f).translationY(-dp(6)).setDuration(120).start();
+        showBubble(tile, "◀  " + tile.getContentDescription() + "  ▶");
+        focusLabel.setText("Use ◀ ▶ to move it  ·  OK to place");
+    }
+
+    private void shiftMoving(int delta) {
+        int i = pinnedRow.indexOfChild(moving);
+        int j = i + delta;
+        if (i < 0 || j < 0 || j >= pinnedRow.getChildCount()) return;
+        View other = pinnedRow.getChildAt(j);
+        pinnedRow.removeViewAt(j);
+        pinnedRow.addView(other, i);
+        moving.requestFocus();
+        final View m = moving;
+        pinnedRow.post(() -> showBubble(m, bubble.getText()));
+    }
+
+    private void finishMove() {
+        View tile = moving;
+        moving = null;
+        List<String> order = new ArrayList<>();
+        for (int i = 0; i < pinnedRow.getChildCount(); i++) {
+            Object tag = pinnedRow.getChildAt(i).getTag();
+            if (tag != null) order.add(tag.toString());
+        }
+        store.setPinned(order);
+        tile.animate().scaleX(1.18f).scaleY(1.18f).translationY(0).setDuration(120).start();
+        focusLabel.setText(R.string.hint);
+        showBubble(tile, tile.getContentDescription());
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        if (moving != null) {
+            int k = e.getKeyCode();
+            if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (e.getAction() == KeyEvent.ACTION_DOWN) shiftMoving(k == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1);
+                return true;
+            }
+            if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER
+                    || k == KeyEvent.KEYCODE_NUMPAD_ENTER || k == KeyEvent.KEYCODE_BUTTON_A
+                    || k == KeyEvent.KEYCODE_BACK) {
+                if (e.getAction() == KeyEvent.ACTION_UP) finishMove();
+                return true;
+            }
+            if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) return true;
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
+    // ---- network pill ----
+
+    private void updateNetwork() {
+        String text = "Offline";
+        int icon = R.drawable.ic_wifi_off;
+        try {
+            ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+            Network n = cm.getActiveNetwork();
+            NetworkCapabilities caps = n == null ? null : cm.getNetworkCapabilities(n);
+            if (caps != null) {
+                icon = R.drawable.ic_wifi;
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) {
+                    text = "Ethernet";
+                } else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                    text = wifiName();
+                } else {
+                    text = "Connected";
+                }
+            }
+        } catch (RuntimeException ignored) {
+        }
+        wifiButton.setText(text);
+        wifiButton.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0);
+    }
+
+    /** The network's name, which Android only shares with apps that have location access. */
+    private String wifiName() {
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            return "Wi-Fi";
+        }
+        try {
+            WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            WifiInfo info = wm == null ? null : wm.getConnectionInfo();
+            String ssid = info == null ? null : info.getSSID();
+            if (ssid == null || ssid.contains("unknown ssid") || ssid.isEmpty()) return "Wi-Fi";
+            if (ssid.length() > 1 && ssid.startsWith("\"") && ssid.endsWith("\"")) {
+                ssid = ssid.substring(1, ssid.length() - 1);
+            }
+            return ssid;
+        } catch (RuntimeException e) {
+            return "Wi-Fi";
+        }
+    }
+
+    private void onWifiClicked() {
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, 7);
+            return;
+        }
+        try {
+            startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS));
+        } catch (Exception e) {
+            openTvSettings();
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        updateNetwork();
+    }
+
+    // ---- now playing ----
+
+    private ComponentName listenerName() {
+        return new ComponentName(this, NowPlayingListener.class);
+    }
+
+    static boolean hasMediaAccess(Context ctx) {
+        String enabled = Settings.Secure.getString(ctx.getContentResolver(), "enabled_notification_listeners");
+        return enabled != null
+                && enabled.contains(new ComponentName(ctx, NowPlayingListener.class).flattenToString());
+    }
+
+    private void startMedia() {
+        if (!hasMediaAccess(this)) {
+            nowPlaying.setVisibility(View.GONE);
+            return;
+        }
+        try {
+            sessions = (MediaSessionManager) getSystemService(Context.MEDIA_SESSION_SERVICE);
+            sessions.addOnActiveSessionsChangedListener(sessionsListener, listenerName());
+            pickSession();
+        } catch (RuntimeException e) {
+            sessions = null;
+            nowPlaying.setVisibility(View.GONE);
+        }
+    }
+
+    private void stopMedia() {
+        if (current != null) {
+            current.unregisterCallback(mediaCallback);
+            current = null;
+        }
+        if (sessions != null) {
+            try {
+                sessions.removeOnActiveSessionsChangedListener(sessionsListener);
+            } catch (RuntimeException ignored) {
+            }
+            sessions = null;
+        }
+    }
+
+    /** Follows the app that is playing, or else the one most recently paused. */
+    private void pickSession() {
+        if (sessions == null) return;
+        List<MediaController> list;
+        try {
+            list = sessions.getActiveSessions(listenerName());
+        } catch (RuntimeException e) {
+            return;
+        }
+        MediaController best = null;
+        for (MediaController c : list) {
+            PlaybackState st = c.getPlaybackState();
+            if (st != null && st.getState() == PlaybackState.STATE_PLAYING) {
+                best = c;
+                break;
+            }
+            if (best == null && c.getMetadata() != null) best = c;
+        }
+        if (current != null && (best == null || !current.getSessionToken().equals(best.getSessionToken()))) {
+            current.unregisterCallback(mediaCallback);
+            current = null;
+        }
+        if (best != null && current == null) {
+            current = best;
+            current.registerCallback(mediaCallback);
+        }
+        showNowPlaying();
+    }
+
+    private void showNowPlaying() {
+        MediaController c = current;
+        MediaMetadata m = c == null ? null : c.getMetadata();
+        PlaybackState st = c == null ? null : c.getPlaybackState();
+        int state = st == null ? PlaybackState.STATE_NONE : st.getState();
+        boolean active = state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_PAUSED
+                || state == PlaybackState.STATE_BUFFERING;
+        if (m == null || !active) {
+            nowPlaying.setVisibility(View.GONE);
+            return;
+        }
+        String title = firstOf(m, MediaMetadata.METADATA_KEY_TITLE, MediaMetadata.METADATA_KEY_DISPLAY_TITLE);
+        String artist = firstOf(m, MediaMetadata.METADATA_KEY_ARTIST, MediaMetadata.METADATA_KEY_ALBUM_ARTIST,
+                MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE);
+        if (title == null) {
+            nowPlaying.setVisibility(View.GONE);
+            return;
+        }
+        String app = appLabel(c.getPackageName());
+        npTitle.setText(title);
+        npSub.setText(artist == null ? app : artist + "  ·  " + app);
+
+        Bitmap art = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
+        if (art == null) art = m.getBitmap(MediaMetadata.METADATA_KEY_ART);
+        if (art == null) art = m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
+        npArt.setClipToOutline(true);
+        if (art != null) {
+            npArt.setImageBitmap(art);
+        } else {
+            try {
+                npArt.setImageDrawable(getPackageManager().getApplicationIcon(c.getPackageName()));
+            } catch (Exception e) {
+                npArt.setImageDrawable(null);
+            }
+        }
+        npPlay.setImageResource(state == PlaybackState.STATE_PLAYING ? R.drawable.ic_pause : R.drawable.ic_play);
+        nowPlaying.setVisibility(View.VISIBLE);
+    }
+
+    private static String firstOf(MediaMetadata m, String... keys) {
+        for (String k : keys) {
+            CharSequence v = m.getText(k);
+            if (v != null && v.length() > 0) return v.toString();
+        }
+        return null;
+    }
+
+    private String appLabel(String pkg) {
+        try {
+            PackageManager pm = getPackageManager();
+            return pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
+        } catch (Exception e) {
+            return pkg;
+        }
     }
 
     private void gridMenu(final AppStore.App app) {
