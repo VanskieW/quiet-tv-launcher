@@ -111,6 +111,42 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="28dp"
+            android:text="Updates"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/update_status"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textSize="13sp" />
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/update_check"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Check for updates" />
+
+            <Button
+                android:id="@+id/update_install"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="Install update"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
             android:text="Apps"
             android:textSize="18sp"
             android:textStyle="bold" />
@@ -132,7 +168,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="28dp"
-            android:text="Weather comes from Open-Meteo. With no city typed, your approximate location comes from ipinfo.io, using your internet connection's address, at most twice a day. Nothing else leaves the TV."
+            android:text="Weather comes from Open-Meteo. With no city typed, your approximate location comes from ipinfo.io, using your internet connection's address, at most twice a day. Update checks go to GitHub, also twice a day. Nothing else leaves the TV."
             android:textSize="12sp" />
 
         <TextView

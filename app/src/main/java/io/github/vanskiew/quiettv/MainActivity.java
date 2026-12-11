@@ -12,8 +12,13 @@ import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
+import android.graphics.drawable.TransitionDrawable;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
@@ -48,6 +53,7 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
+import java.util.TimeZone;
 
 public class MainActivity extends Activity {
 
@@ -55,7 +61,7 @@ public class MainActivity extends Activity {
     private static final int[] MONOGRAM_COLORS = {
             0xFFC2413A, 0xFF1F5E8C, 0xFF2F7A5B, 0xFFB0661F, 0xFF4A4F8C, 0xFF7A3F7A, 0xFF3F6F7A,
     };
-    /** Times of day, in order: dawn 5-7, day 7-17, dusk 17-19, night 19-5. */
+    /** Times of day, in order: dawn and dusk are the 90 minutes around sunrise and sunset. */
     private static final String[] SLOTS = {"dawn", "day", "dusk", "night"};
     /** Drawn stand-ins (sky, hills) for when a slot has no photo in assets/photos. */
     private static final int[][] DRAWN = {
@@ -66,6 +72,12 @@ public class MainActivity extends Activity {
     };
     private static final String[] PHOTO_TYPES = {".jpg", ".jpeg", ".webp", ".png"};
     private static final long TICK_MS = 5L * 60L * 1000L;
+    /** Accent for each time of day when there is no photo to take one from. */
+    private static final int[] SLOT_ACCENTS = {0xFFF4A261, 0xFFF2B544, 0xFFE9845E, 0xFF9DB4FF};
+    private static final int DEFAULT_ACCENT = 0xFFF2B544;
+    private static final int MAX_RECENT_SHOWN = 4;
+    /** Recent-app tiles are tagged with this before the package name, so they never join the dock's order. */
+    private static final String RECENT_TAG = "r:";
     private static final String[] LIVE_TV_PACKAGES = {
             "com.mediatek.wwtv.tvcenter",
             "com.google.android.tv",
@@ -82,6 +94,12 @@ public class MainActivity extends Activity {
     private TextView wxTemp;
     private TextView wxDesc;
     private TextView wxCity;
+    private TextView wxRain;
+    private Button updateButton;
+    private Weather.Reading lastReading;
+    private int accent = DEFAULT_ACCENT;
+    private List<AppStore.App> apps;
+    private boolean recentDirty;
     private TextView weatherHint;
     private ImageView photo;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -156,6 +174,8 @@ public class MainActivity extends Activity {
         wxTemp = findViewById(R.id.wx_temp);
         wxDesc = findViewById(R.id.wx_desc);
         wxCity = findViewById(R.id.wx_city);
+        wxRain = findViewById(R.id.wx_rain);
+        updateButton = findViewById(R.id.btn_update);
         weatherHint = findViewById(R.id.weather_hint);
         photo = findViewById(R.id.photo);
         focusLabel = findViewById(R.id.focus_label);
@@ -201,6 +221,9 @@ public class MainActivity extends Activity {
         inputs.setOnFocusChangeListener(toTop);
         wifiButton.setOnFocusChangeListener(toTop);
         wifiButton.setOnClickListener(v -> onWifiClicked());
+        updateButton.setOnFocusChangeListener(toTop);
+        updateButton.setOnClickListener(v -> SettingsActivity.startUpdate(this));
+        applyAccent(DEFAULT_ACCENT);
 
         try {
             ConnectivityManager cm = getSystemService(ConnectivityManager.class);
@@ -241,13 +264,16 @@ public class MainActivity extends Activity {
         askForWifiNameOnce();
         updateNetwork();
         startMedia();
-        if (dirty) reload();
+        if (dirty) reload(); else if (recentDirty) buildDock();
         Weather.refresh(this, (reading, timeZone) -> {
+            if (reading != null) lastReading = reading;
             showWeather(reading);
             String tz = timeZone.isEmpty() ? null : timeZone;
             clock.setTimeZone(tz);
             date.setTimeZone(tz);
+            applyBackground();
         });
+        Updater.check(this, false, (tag, error) -> showUpdate(tag));
     }
 
     @Override
@@ -286,10 +312,19 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
-    private static int slotForHour(int h) {
-        if (h >= 5 && h < 7) return 0;
-        if (h >= 7 && h < 17) return 1;
-        if (h >= 17 && h < 19) return 2;
+    /**
+     * Dawn is the 90 minutes around sunrise, dusk the 90 around sunset, using today's times for the
+     * weather location (06:20 and 18:40 until the first weather reading arrives).
+     */
+    private int currentSlot() {
+        String tz = getSharedPreferences(Prefs.NAME, MODE_PRIVATE).getString(Prefs.TIME_ZONE, "");
+        Calendar c = tz.isEmpty() ? Calendar.getInstance() : Calendar.getInstance(TimeZone.getTimeZone(tz));
+        int now = c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE);
+        int rise = lastReading != null && lastReading.sunrise >= 0 ? lastReading.sunrise : 6 * 60 + 20;
+        int set = lastReading != null && lastReading.sunset >= 0 ? lastReading.sunset : 18 * 60 + 40;
+        if (now >= rise - 45 && now < rise + 45) return 0;
+        if (now >= rise + 45 && now < set - 45) return 1;
+        if (now >= set - 45 && now < set + 45) return 2;
         return 3;
     }
 
@@ -305,7 +340,7 @@ public class MainActivity extends Activity {
         } else if (Prefs.BG_PLAIN.equals(mode)) {
             want = -3;
         } else {
-            want = slotForHour(Calendar.getInstance().get(Calendar.HOUR_OF_DAY));
+            want = currentSlot();
         }
         if (want == backgroundShown) return;
         backgroundShown = want;
@@ -314,6 +349,7 @@ public class MainActivity extends Activity {
             photo.setVisibility(View.GONE);
             front.setBackground(null);
             if (want == -2) background.setBackground(null); else background.setBackgroundColor(0xFF0F1115);
+            applyAccent(DEFAULT_ACCENT);
             return;
         }
         final int slot = want;
@@ -321,11 +357,11 @@ public class MainActivity extends Activity {
         final int h = getResources().getDisplayMetrics().heightPixels;
         new Thread(() -> {
             final Bitmap bmp = loadPhoto(SLOTS[slot], w, h);
+            final int tint = bmp == null ? SLOT_ACCENTS[slot] : accentFrom(bmp, SLOT_ACCENTS[slot]);
             runOnUiThread(() -> {
                 if (isFinishing() || backgroundShown != slot) return;
                 if (bmp != null) {
-                    photo.setImageBitmap(bmp);
-                    photo.setVisibility(View.VISIBLE);
+                    showPhoto(bmp);
                     background.setBackground(null);
                     front.setBackground(null);
                 } else {
@@ -334,8 +370,128 @@ public class MainActivity extends Activity {
                     background.setBackgroundResource(DRAWN[slot][0]);
                     front.setBackgroundResource(DRAWN[slot][1]);
                 }
+                applyAccent(tint);
             });
         }).start();
+    }
+
+    /** Fades from the photo on screen to the next one. */
+    private void showPhoto(final Bitmap bmp) {
+        Drawable old = photo.getVisibility() == View.VISIBLE ? photo.getDrawable() : null;
+        photo.setVisibility(View.VISIBLE);
+        if (old == null) {
+            photo.setImageBitmap(bmp);
+            photo.setAlpha(0f);
+            photo.animate().alpha(1f).setDuration(700).start();
+            return;
+        }
+        final TransitionDrawable fade = new TransitionDrawable(new Drawable[]{old, new BitmapDrawable(getResources(), bmp)});
+        fade.setCrossFadeEnabled(true);
+        photo.setImageDrawable(fade);
+        fade.startTransition(1500);
+        // Then drop the old photo so only one is held in memory.
+        photo.postDelayed(() -> {
+            if (photo.getDrawable() == fade) photo.setImageBitmap(bmp);
+        }, 1700);
+    }
+
+    /**
+     * An accent colour from the photo: the strongest hue among its vivid pixels, made bright enough
+     * for a focus ring. Falls back to the time of day's colour for grey or dark photos.
+     */
+    private static int accentFrom(Bitmap b, int fallback) {
+        try {
+            Bitmap small = Bitmap.createScaledBitmap(b, 32, 18, true);
+            float[] weight = new float[12];
+            float[] rs = new float[12];
+            float[] gs = new float[12];
+            float[] bs = new float[12];
+            float[] hsv = new float[3];
+            for (int y = 0; y < small.getHeight(); y++) {
+                for (int x = 0; x < small.getWidth(); x++) {
+                    int c = small.getPixel(x, y);
+                    Color.colorToHSV(c, hsv);
+                    if (hsv[1] < 0.2f || hsv[2] < 0.25f) continue;
+                    float wgt = hsv[1] * hsv[2];
+                    int bucket = Math.min(11, (int) (hsv[0] / 30f));
+                    weight[bucket] += wgt;
+                    rs[bucket] += Color.red(c) * wgt;
+                    gs[bucket] += Color.green(c) * wgt;
+                    bs[bucket] += Color.blue(c) * wgt;
+                }
+            }
+            if (small != b) small.recycle();
+            int best = 0;
+            for (int i = 1; i < 12; i++) if (weight[i] > weight[best]) best = i;
+            if (weight[best] < 2f) return fallback;
+            int avg = Color.rgb((int) (rs[best] / weight[best]), (int) (gs[best] / weight[best]),
+                    (int) (bs[best] / weight[best]));
+            Color.colorToHSV(avg, hsv);
+            hsv[1] = Math.max(0.35f, Math.min(0.7f, hsv[1]));
+            hsv[2] = Math.max(0.92f, hsv[2]);
+            return Color.HSVToColor(hsv);
+        } catch (RuntimeException e) {
+            return fallback;
+        }
+    }
+
+    // ---- accent colour: focus rings and buttons ----
+
+    private void applyAccent(int color) {
+        accent = color;
+        int[] pills = {R.id.btn_update, R.id.btn_wifi, R.id.btn_inputs, R.id.np_play, R.id.np_next};
+        for (int id : pills) findViewById(id).setBackground(pill());
+        for (int i = 0; i < pinnedRow.getChildCount(); i++) {
+            View v = pinnedRow.getChildAt(i);
+            if (v.isFocusable()) v.setBackground(ring(true));
+        }
+        for (int r = 0; r < grid.getChildCount(); r++) {
+            LinearLayout row = (LinearLayout) grid.getChildAt(r);
+            for (int i = 0; i < row.getChildCount(); i++) {
+                View frame = row.getChildAt(i).findViewById(R.id.frame);
+                if (frame != null) frame.setBackground(ring(false));
+            }
+        }
+    }
+
+    /** A focus ring in the accent colour: round for the dock, rounded rectangle for banners. */
+    private Drawable ring(boolean round) {
+        GradientDrawable on = new GradientDrawable();
+        if (round) {
+            on.setShape(GradientDrawable.OVAL);
+            on.setStroke(dp(2), accent);
+        } else {
+            on.setCornerRadius(dp(13));
+            on.setStroke(dp(3), accent);
+        }
+        StateListDrawable s = new StateListDrawable();
+        s.addState(new int[]{android.R.attr.state_focused}, on);
+        s.addState(new int[0], new GradientDrawable());
+        return s;
+    }
+
+    private Drawable pill() {
+        GradientDrawable on = new GradientDrawable();
+        on.setColor(0xEB232833);
+        on.setCornerRadius(dp(18));
+        on.setStroke(dp(2), accent);
+        GradientDrawable off = new GradientDrawable();
+        off.setColor(0x8C0F1115);
+        off.setCornerRadius(dp(18));
+        off.setStroke(dp(1), 0x2EFFFFFF);
+        StateListDrawable s = new StateListDrawable();
+        s.addState(new int[]{android.R.attr.state_focused}, on);
+        s.addState(new int[0], off);
+        return s;
+    }
+
+    private void showUpdate(String tag) {
+        if (tag == null) {
+            updateButton.setVisibility(View.GONE);
+            return;
+        }
+        updateButton.setText("Update to " + tag.replace("v", ""));
+        updateButton.setVisibility(View.VISIBLE);
     }
 
     /** Decodes assets/photos/<name>.<jpg|jpeg|webp|png> at about screen size, in 16-bit colour to save memory. */
@@ -378,6 +534,8 @@ public class MainActivity extends Activity {
         wxIcon.setImageResource(r.icon());
         wxTemp.setText(r.temp + "°");
         wxDesc.setText(r.desc + "  ·  H " + r.hi + "°  L " + r.lo + "°");
+        wxRain.setText(r.rain);
+        wxRain.setVisibility(r.rain.isEmpty() ? View.GONE : View.VISIBLE);
         wxCity.setText(r.city);
         wxCity.setVisibility(r.city.isEmpty() ? View.GONE : View.VISIBLE);
         weatherBlock.setVisibility(View.VISIBLE);
@@ -402,27 +560,9 @@ public class MainActivity extends Activity {
     private void reload() {
         dirty = false;
         List<AppStore.App> all = store.loadApps();
+        apps = all;
         LayoutInflater inflater = getLayoutInflater();
-
-        pinnedRow.removeAllViews();
-        List<AppStore.App> pinned = store.pinned(all);
-        for (final AppStore.App app : pinned) {
-            View tile = inflater.inflate(R.layout.item_dock, pinnedRow, false);
-            bindTile(tile, app, false);
-            tile.setOnLongClickListener(v -> {
-                if (moving == null) pinnedMenu(app, tile);
-                return true;
-            });
-            tile.setOnKeyListener((v, keyCode, event) -> {
-                if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && event.getAction() == KeyEvent.ACTION_DOWN) {
-                    focusGrid(0);
-                    return true;
-                }
-                return false;
-            });
-            pinnedRow.addView(tile);
-        }
-        pinnedRow.addView(settingsTile(inflater));
+        buildDock();
 
         grid.removeAllViews();
         List<AppStore.App> visible = store.visible(all);
@@ -469,17 +609,97 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** The dock: pinned apps, the settings button, then up to four recently opened apps. */
+    private void buildDock() {
+        recentDirty = false;
+        if (apps == null) return;
+        View had = getCurrentFocus();
+        boolean hadFocus = had != null && had.getParent() == pinnedRow;
+        Object focusTag = hadFocus ? had.getTag() : null;
+        LayoutInflater inflater = getLayoutInflater();
+
+        pinnedRow.removeAllViews();
+        List<AppStore.App> pinned = store.pinned(apps);
+        for (final AppStore.App app : pinned) {
+            View tile = inflater.inflate(R.layout.item_dock, pinnedRow, false);
+            bindTile(tile, app, false);
+            tile.setOnLongClickListener(v -> {
+                if (moving == null) pinnedMenu(app, tile);
+                return true;
+            });
+            tile.setOnKeyListener((v, keyCode, event) -> {
+                if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && event.getAction() == KeyEvent.ACTION_DOWN) {
+                    focusGrid(0);
+                    return true;
+                }
+                return false;
+            });
+            pinnedRow.addView(tile);
+        }
+        pinnedRow.addView(settingsTile(inflater));
+
+        List<AppStore.App> recent = store.recent(apps, MAX_RECENT_SHOWN);
+        if (!recent.isEmpty()) {
+            View divider = new View(this);
+            divider.setBackgroundColor(0x40FFFFFF);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(1), dp(30));
+            lp.setMarginEnd(dp(12));
+            pinnedRow.addView(divider, lp);
+            for (AppStore.App app : recent) pinnedRow.addView(recentTile(inflater, app));
+        }
+
+        if (hadFocus) {
+            View back = null;
+            for (int i = 0; i < pinnedRow.getChildCount(); i++) {
+                View v = pinnedRow.getChildAt(i);
+                if (focusTag != null && focusTag.equals(v.getTag())) back = v;
+            }
+            if (back != null) back.requestFocus(); else goHomeRow();
+        }
+    }
+
+    /** A smaller dock tile for an app opened recently. */
+    private View recentTile(LayoutInflater inflater, final AppStore.App app) {
+        final View tile = inflater.inflate(R.layout.item_dock, pinnedRow, false);
+        tile.getLayoutParams().width = dp(44);
+        tile.getLayoutParams().height = dp(44);
+        bindTile(tile, app, false);
+        tile.setTag(RECENT_TAG + app.pkg);
+        tile.setContentDescription("Recent: " + app.label);
+        tile.setOnLongClickListener(v -> {
+            if (moving != null) return true;
+            new AlertDialog.Builder(this)
+                    .setTitle(app.label)
+                    .setItems(new String[]{"Add to the dock", "Remove from recent"}, (d, which) -> {
+                        if (which == 0) store.pin(app.pkg); else store.forgetRecent(app.pkg);
+                        buildDock();
+                        goHomeRow();
+                    })
+                    .show();
+            return true;
+        });
+        tile.setOnKeyListener((v, keyCode, event) -> {
+            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && event.getAction() == KeyEvent.ACTION_DOWN) {
+                focusGrid(0);
+                return true;
+            }
+            return false;
+        });
+        return tile;
+    }
+
     private void bindTile(final View tile, final AppStore.App app, final boolean inGrid) {
         if (inGrid) showBanner(tile, app); else showIcon(tile, app, true);
         tile.setTag(app.pkg);
         tile.setContentDescription(app.label);
         tile.setOnClickListener(v -> launch(app));
+        if (inGrid) tile.findViewById(R.id.frame).setBackground(ring(false)); else tile.setBackground(ring(true));
 
         final TextView label = inGrid ? (TextView) tile.findViewById(R.id.label) : null;
         if (label != null) label.setText(app.label);
 
         tile.setOnFocusChangeListener((v, has) -> {
-            float s = has ? (inGrid ? 1.06f : 1.18f) : 1f;
+            float s = has ? (inGrid ? 1.14f : 1.18f) : 1f;
             v.animate().scaleX(s).scaleY(s).setDuration(120).start();
             if (inGrid) {
                 label.setTextColor(has ? 0xFFFFFFFF : getResources().getColor(R.color.text_dim, null));
@@ -504,6 +724,7 @@ public class MainActivity extends Activity {
         ImageView iv = tile.findViewById(R.id.icon);
         iv.setImageResource(R.drawable.ic_settings);
         iv.setScaleType(ImageView.ScaleType.CENTER);
+        tile.setBackground(ring(true));
         tile.setContentDescription(getString(R.string.settings));
         tile.setOnClickListener(v -> openTvSettings());
         tile.setOnLongClickListener(v -> {
@@ -623,6 +844,8 @@ public class MainActivity extends Activity {
     // ---- actions ----
 
     private void launch(AppStore.App app) {
+        store.noteLaunch(app.pkg);
+        recentDirty = true;
         try {
             startActivity(app.launchIntent());
         } catch (Exception e) {
@@ -676,7 +899,7 @@ public class MainActivity extends Activity {
         int j = i + delta;
         if (i < 0 || j < 0 || j >= pinnedRow.getChildCount()) return;
         View other = pinnedRow.getChildAt(j);
-        if (other.getTag() == null) return;
+        if (other.getTag() == null || other.getTag().toString().startsWith(RECENT_TAG)) return;
         pinnedRow.removeViewAt(j);
         pinnedRow.addView(other, i);
         moving.requestFocus();
@@ -690,7 +913,7 @@ public class MainActivity extends Activity {
         List<String> order = new ArrayList<>();
         for (int i = 0; i < pinnedRow.getChildCount(); i++) {
             Object tag = pinnedRow.getChildAt(i).getTag();
-            if (tag != null) order.add(tag.toString());
+            if (tag != null && !tag.toString().startsWith(RECENT_TAG)) order.add(tag.toString());
         }
         store.setPinned(order);
         tile.animate().scaleX(1.18f).scaleY(1.18f).translationY(0).setDuration(120).start();
