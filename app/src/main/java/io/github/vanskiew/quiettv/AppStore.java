@@ -248,6 +248,40 @@ final class AppStore {
         prefs.edit().remove(Prefs.PINNED).apply();
     }
 
+    // ---- recently opened ----
+
+    private static final int MAX_RECENT = 8;
+
+    /** Up to max recently opened apps that are not already in the dock. */
+    List<App> recent(List<App> all, int max) {
+        Map<String, App> byPkg = new HashMap<>();
+        for (App a : all) byPkg.put(a.pkg, a);
+        Set<String> hidden = hidden();
+        List<String> pins = orEmpty(readList(Prefs.PINNED));
+        List<App> out = new ArrayList<>();
+        for (String p : orEmpty(readList(Prefs.RECENT))) {
+            if (out.size() >= max) break;
+            App a = byPkg.get(p);
+            if (a == null || hidden.contains(p) || pins.contains(p)) continue;
+            out.add(a);
+        }
+        return out;
+    }
+
+    void noteLaunch(String pkg) {
+        List<String> r = orEmpty(readList(Prefs.RECENT));
+        r.remove(pkg);
+        r.add(0, pkg);
+        while (r.size() > MAX_RECENT) r.remove(r.size() - 1);
+        writeList(Prefs.RECENT, r);
+    }
+
+    void forgetRecent(String pkg) {
+        List<String> r = orEmpty(readList(Prefs.RECENT));
+        r.remove(pkg);
+        writeList(Prefs.RECENT, r);
+    }
+
     // ---- hidden apps ----
 
     List<App> visible(List<App> all) {

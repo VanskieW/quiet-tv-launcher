@@ -8,6 +8,7 @@
     android:orientation="vertical">
 
     <FrameLayout
+        android:id="@+id/frame"
         android:layout_width="198dp"
         android:layout_height="112dp"
         android:background="@drawable/ring_banner"

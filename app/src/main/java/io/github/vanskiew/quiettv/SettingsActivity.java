@@ -115,6 +115,19 @@ public class SettingsActivity extends Activity {
             toast("App row reset");
         });
 
+        findViewById(R.id.update_check).setOnClickListener(v -> {
+            setUpdateStatus("Checking…", false);
+            Updater.check(this, true, (tag, error) -> {
+                if (error != null) setUpdateStatus(error, false);
+                else if (tag == null) setUpdateStatus("You have the latest version.", false);
+                else setUpdateStatus("Quiet Home " + tag.replace("v", "") + " is available.", true);
+            });
+        });
+        findViewById(R.id.update_install).setOnClickListener(v -> startUpdate(this));
+        String pending = Updater.pendingTag(this);
+        setUpdateStatus(pending == null ? "Quiet Home checks GitHub for new versions twice a day."
+                : "Quiet Home " + pending.replace("v", "") + " is available.", pending != null);
+
         TextView version = findViewById(R.id.version);
         try {
             PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
@@ -135,6 +148,33 @@ public class SettingsActivity extends Activity {
                     + "adb shell cmd notification allow_listener " + getPackageName()
                     + "/" + NowPlayingListener.class.getName());
         }
+    }
+
+    private void setUpdateStatus(String text, boolean canInstall) {
+        ((TextView) findViewById(R.id.update_status)).setText(text);
+        findViewById(R.id.update_install).setVisibility(canInstall ? android.view.View.VISIBLE : android.view.View.GONE);
+    }
+
+    /** Installs the pending update, first asking for (or explaining) the install permission. */
+    static void startUpdate(final Activity act) {
+        if (!Updater.mayInstall(act)) {
+            try {
+                act.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        android.net.Uri.parse("package:" + act.getPackageName())));
+                Toast.makeText(act, "Allow Quiet Home to install apps, then press Back and try again",
+                        Toast.LENGTH_LONG).show();
+            } catch (Exception e) {
+                new android.app.AlertDialog.Builder(act)
+                        .setTitle("Allow updates")
+                        .setMessage("This TV hides the screen that lets Quiet Home install updates. "
+                                + "From a computer on the same Wi-Fi, run once:\n\n" + Updater.grantCommand(act))
+                        .setPositiveButton("OK", null)
+                        .show();
+            }
+            return;
+        }
+        Updater.install(act, (text, done) -> Toast.makeText(act, text,
+                done ? Toast.LENGTH_LONG : Toast.LENGTH_SHORT).show());
     }
 
     private void toast(String s) {

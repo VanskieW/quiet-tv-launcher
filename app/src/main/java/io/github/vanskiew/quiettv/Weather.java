@@ -32,8 +32,14 @@ final class Weather {
         final String city;
         final int code;
         final boolean day;
+        /** e.g. "Rain likely from 4 pm (70%)", or empty. */
+        final String rain;
+        /** Today's sunrise and sunset in minutes after midnight, location time; -1 when unknown. */
+        final int sunrise;
+        final int sunset;
 
-        Reading(long temp, String desc, long hi, long lo, String city, int code, boolean day) {
+        Reading(long temp, String desc, long hi, long lo, String city, int code, boolean day,
+                String rain, int sunrise, int sunset) {
             this.temp = temp;
             this.desc = desc;
             this.hi = hi;
@@ -41,19 +47,23 @@ final class Weather {
             this.city = city;
             this.code = code;
             this.day = day;
+            this.rain = rain;
+            this.sunrise = sunrise;
+            this.sunset = sunset;
         }
 
         String store() {
-            return temp + "|" + desc + "|" + hi + "|" + lo + "|" + city.replace("|", " ") + "|" + code + "|" + (day ? 1 : 0);
+            return temp + "|" + desc + "|" + hi + "|" + lo + "|" + city.replace("|", " ") + "|" + code + "|" + (day ? 1 : 0)
+                    + "|" + rain.replace("|", " ") + "|" + sunrise + "|" + sunset;
         }
 
         static Reading parse(String s) {
             if (s == null) return null;
             String[] f = s.split("\\|", -1);
-            if (f.length != 7) return null;
+            if (f.length != 10) return null;
             try {
                 return new Reading(Long.parseLong(f[0]), f[1], Long.parseLong(f[2]), Long.parseLong(f[3]), f[4],
-                        Integer.parseInt(f[5]), "1".equals(f[6]));
+                        Integer.parseInt(f[5]), "1".equals(f[6]), f[7], Integer.parseInt(f[8]), Integer.parseInt(f[9]));
             } catch (NumberFormatException e) {
                 return null;
             }
@@ -120,8 +130,9 @@ final class Weather {
                 String url = "https://api.open-meteo.com/v1/forecast?latitude=" + enc(lat)
                         + "&longitude=" + enc(lon)
                         + "&current=temperature_2m,weather_code,is_day"
-                        + "&daily=temperature_2m_max,temperature_2m_min"
-                        + "&timezone=auto&forecast_days=1";
+                        + "&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset"
+                        + "&hourly=precipitation_probability"
+                        + "&timezone=auto&forecast_days=2";
                 JSONObject j = new JSONObject(get(url));
                 JSONObject cur = j.getJSONObject("current");
                 JSONObject daily = j.getJSONObject("daily");
@@ -129,8 +140,12 @@ final class Weather {
                 long hi = Math.round(daily.getJSONArray("temperature_2m_max").getDouble(0));
                 long lo = Math.round(daily.getJSONArray("temperature_2m_min").getDouble(0));
                 int code = cur.getInt("weather_code");
+                int sunrise = minutesOf(daily.optJSONArray("sunrise"));
+                int sunset = minutesOf(daily.optJSONArray("sunset"));
+                String rain = rainSoon(j.optJSONObject("hourly"), cur.optString("time", ""),
+                        android.text.format.DateFormat.is24HourFormat(act));
                 final Reading reading = new Reading(t, describe(code), hi, lo, city, code,
-                        cur.optInt("is_day", 1) == 1);
+                        cur.optInt("is_day", 1) == 1, rain, sunrise, sunset);
                 final String tz = j.optString("timezone", "");
                 p.edit().putString(Prefs.WEATHER_TEXT, reading.store())
                         .putString(Prefs.TIME_ZONE, tz)
@@ -219,6 +234,52 @@ final class Weather {
 
     private static String enc(String s) throws Exception {
         return URLEncoder.encode(s, "UTF-8");
+    }
+
+    /** "2026-12-11T06:21" (first entry) to 381; -1 if missing. */
+    private static int minutesOf(JSONArray times) {
+        if (times == null || times.length() == 0) return -1;
+        String t = times.optString(0, "");
+        int at = t.indexOf('T');
+        if (at < 0 || t.length() < at + 6) return -1;
+        try {
+            return Integer.parseInt(t.substring(at + 1, at + 3)) * 60 + Integer.parseInt(t.substring(at + 4, at + 6));
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    /**
+     * The first hour in the next 12 with a real chance of rain, as a short line, or "" if none.
+     * Hourly times are local to the location, like the current time they are compared with.
+     */
+    static String rainSoon(JSONObject hourly, String now, boolean use24) {
+        if (hourly == null || now.length() < 13) return "";
+        JSONArray times = hourly.optJSONArray("time");
+        JSONArray probs = hourly.optJSONArray("precipitation_probability");
+        if (times == null || probs == null) return "";
+        String hourNow = now.substring(0, 13);
+        int seen = 0;
+        for (int i = 0; i < times.length() && i < probs.length() && seen < 12; i++) {
+            String t = times.optString(i, "");
+            if (t.length() < 13 || t.substring(0, 13).compareTo(hourNow) < 0) continue;
+            seen++;
+            if (probs.isNull(i)) continue;
+            int p = probs.optInt(i, 0);
+            if (p < 40) continue;
+            String word = p >= 60 ? "Rain likely" : "Chance of rain";
+            if (t.substring(0, 13).equals(hourNow)) return word + " now (" + p + "%)";
+            int h;
+            try {
+                h = Integer.parseInt(t.substring(11, 13));
+            } catch (NumberFormatException e) {
+                return "";
+            }
+            String when = use24 ? String.format(java.util.Locale.US, "%02d:00", h)
+                    : (h % 12 == 0 ? 12 : h % 12) + (h < 12 ? " am" : " pm");
+            return word + " from " + when + " (" + p + "%)";
+        }
+        return "";
     }
 
     /** WMO weather codes, as Open-Meteo documents them. */

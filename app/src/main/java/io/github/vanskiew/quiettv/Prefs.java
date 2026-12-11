@@ -34,5 +34,13 @@ final class Prefs {
     static final String BG_WALLPAPER = "wallpaper";
     static final String BG_PLAIN = "plain";
 
+    /** Apps opened from Quiet Home, newest first. */
+    static final String RECENT = "recent";
+
+    /** Last update check, and the newer release found (tag and APK link), if any. */
+    static final String UPDATE_AT = "update_at";
+    static final String UPDATE_TAG = "update_tag";
+    static final String UPDATE_URL = "update_url";
+
     private Prefs() {}
 }
