@@ -3,9 +3,11 @@
 A small, fast home screen for Android TV. Made for TVs with little memory (it was built on a 1 GB
 Haier Android TV 11), and it works on any Android TV or Google TV running Android 7 or newer.
 
-- A large clock and date over a **background that follows the time of day**: dawn, day, dusk and night (or your TV's wallpaper, or plain dark)
-- **Weather and time zone found automatically** from your internet connection, or for a city you type. Weather from [Open-Meteo](https://open-meteo.com) (free, no account), at most every 30 minutes and only while the home screen is open
-- A **dock** of your favourite apps. Hold OK on one to move, remove or hide it
+- A large clock and date over a **background that follows the sun**: dawn and dusk come from today's sunrise and sunset where you are, with a slow fade between photos (or your TV's wallpaper, or plain dark)
+- Focus rings and buttons take their **accent colour from the current photo**
+- **Weather and time zone found automatically** from your internet connection, or for a city you type. Weather from [Open-Meteo](https://open-meteo.com) (free, no account), at most every 30 minutes and only while the home screen is open, with a heads-up like "Rain likely from 4 pm (70%)"
+- A **dock** of your favourite apps. Hold OK on one to move, remove or hide it. The last four apps you opened sit beside it
+- **Updates from the TV**: Quiet Home checks GitHub twice a day and shows "Update to …"; Android asks you to confirm before installing
 - **All apps** one press down, as TV banner cards four across
 - **Inputs** button that goes straight to HDMI, AV or the tuner, and a **Wi-Fi** button showing the network you're on
 - **Now playing** card with cover art and play/pause/next for Spotify, YouTube and other apps
@@ -55,6 +57,7 @@ Undo with `adb shell pm enable <same package>`. Always enable it again **before*
 - **Location, weather and background:** hold the settings button at the end of the dock. Leave the city empty to detect it from your connection.
 - **Settings button** (end of the dock): press for the TV's settings, hold for Quiet Home's own.
 - **Move an app in the dock:** hold OK on it, choose Move, slide it with the left and right arrows, press OK to drop it.
+- **Recent apps** (after the divider): hold OK on one to add it to the dock or remove it from recent.
 - **Back** and **Home** return to the dock.
 
 ### Now playing and the Wi-Fi name
@@ -65,6 +68,11 @@ Android only shares what's playing with apps that have **notification access**, 
   `adb shell cmd notification allow_listener io.github.vanskiew.quiettv/io.github.vanskiew.quiettv.NowPlayingListener`
 - Wi-Fi name: press the Wi-Fi button once and allow. If the name still doesn't show, turn Location on in the TV's settings.
 
+### Updating from the TV
+
+Press **Update to …** at the top of the home screen (or hold the settings button > Updates). The first time, Android asks you to allow Quiet Home to install apps. Many TVs hide that screen; then run once:
+`adb shell appops set io.github.vanskiew.quiettv REQUEST_INSTALL_PACKAGES allow`
+
 Quiet Home reads no notifications and never locates you with that permission; it only asks the media system what's playing while the home screen is open.
 
 ### Time-of-day photos
@@ -73,7 +81,7 @@ Put four landscape photos in [`app/src/main/assets/photos/`](app/src/main/assets
 
 ## Privacy
 
-With no city typed, Quiet Home asks [ipinfo.io](https://ipinfo.io) (falling back to [ipwho.is](https://ipwho.is)) for your approximate location, using your connection's public address, at most twice a day. Weather requests go to Open-Meteo with that location. Nothing else leaves the TV: no analytics, no accounts.
+With no city typed, Quiet Home asks [ipinfo.io](https://ipinfo.io) (falling back to [ipwho.is](https://ipwho.is)) for your approximate location, using your connection's public address, at most twice a day. Weather requests go to Open-Meteo with that location. Twice a day Quiet Home asks GitHub's public API for the latest release. Nothing else leaves the TV: no analytics, no accounts.
 
 IP location can be off by a city or more, and a VPN moves it. Type your city in settings if it's wrong.
 
