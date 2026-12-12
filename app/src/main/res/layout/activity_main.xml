@@ -44,6 +44,7 @@
 
                 <!-- Soft shade so white text stays readable over any photo. -->
                 <View
+                    android:id="@+id/shade_top"
                     android:layout_width="match_parent"
                     android:layout_height="260dp"
                     android:background="@drawable/fade_top" />

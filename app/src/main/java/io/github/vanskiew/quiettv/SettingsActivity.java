@@ -38,6 +38,14 @@ public class SettingsActivity extends Activity {
         background.check(Prefs.BG_WALLPAPER.equals(bg) ? R.id.bg_wallpaper
                 : Prefs.BG_PLAIN.equals(bg) ? R.id.bg_plain : R.id.bg_scenes);
 
+        Weather.Reading reading = Weather.Reading.parse(prefs.getString(Prefs.WEATHER_TEXT, null));
+        String[] slotNames = {"Dawn", "Day", "Dusk", "Night"};
+        String sun = reading != null && reading.sunrise > 0
+                ? "sunrise " + hhmm(reading.sunrise) + ", sunset " + hhmm(reading.sunset)
+                : "sun times not known yet, using 06:20 and 18:40";
+        ((TextView) findViewById(R.id.bg_now)).setText("Now showing: "
+                + slotNames[MainActivity.slotNow(this, reading)] + "  ·  " + sun);
+
         String manual = prefs.getString(Prefs.CITY, "");
         String auto = prefs.getString(Prefs.AUTO_CITY, "");
         String tz = prefs.getString(Prefs.TIME_ZONE, "");
@@ -175,6 +183,10 @@ public class SettingsActivity extends Activity {
         }
         Updater.install(act, (text, done) -> Toast.makeText(act, text,
                 done ? Toast.LENGTH_LONG : Toast.LENGTH_SHORT).show());
+    }
+
+    private static String hhmm(int minutes) {
+        return String.format(java.util.Locale.US, "%02d:%02d", minutes / 60, minutes % 60);
     }
 
     private void toast(String s) {

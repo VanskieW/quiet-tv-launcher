@@ -75,6 +75,8 @@ public class MainActivity extends Activity {
     /** Accent for each time of day when there is no photo to take one from. */
     private static final int[] SLOT_ACCENTS = {0xFFF4A261, 0xFFF2B544, 0xFFE9845E, 0xFF9DB4FF};
     private static final int DEFAULT_ACCENT = 0xFFF2B544;
+    /** How strong the top shade is over the drawn scenes: light by day so the sky stays bright. */
+    private static final float[] DRAWN_SHADE = {0.7f, 0.35f, 0.7f, 1f};
     private static final int MAX_RECENT_SHOWN = 4;
     /** Recent-app tiles are tagged with this before the package name, so they never join the dock's order. */
     private static final String RECENT_TAG = "r:";
@@ -116,6 +118,7 @@ public class MainActivity extends Activity {
     private TextClock date;
     private View background;
     private View front;
+    private View shadeTop;
     private TextView appCount;
     private int backgroundShown = -1;
     private boolean dirty = true;
@@ -152,6 +155,14 @@ public class MainActivity extends Activity {
     };
     private final MediaSessionManager.OnActiveSessionsChangedListener sessionsListener = list -> pickSession();
 
+    /** Re-checks the time of day every minute, and as soon as the screen comes back on. */
+    private final BroadcastReceiver clockReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            applyBackground();
+        }
+    };
+
     private final BroadcastReceiver packageReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
@@ -184,6 +195,7 @@ public class MainActivity extends Activity {
         date = findViewById(R.id.date);
         background = findViewById(R.id.background);
         front = findViewById(R.id.front);
+        shadeTop = findViewById(R.id.shade_top);
         appCount = findViewById(R.id.app_count);
         wifiButton = findViewById(R.id.btn_wifi);
         nowPlaying = findViewById(R.id.now_playing);
@@ -261,6 +273,12 @@ public class MainActivity extends Activity {
         super.onResume();
         handler.removeCallbacks(tick);
         tick.run();
+        IntentFilter clockEvents = new IntentFilter();
+        clockEvents.addAction(Intent.ACTION_TIME_TICK);
+        clockEvents.addAction(Intent.ACTION_TIME_CHANGED);
+        clockEvents.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+        clockEvents.addAction(Intent.ACTION_SCREEN_ON);
+        registerReceiver(clockReceiver, clockEvents);
         askForWifiNameOnce();
         updateNetwork();
         startMedia();
@@ -279,9 +297,19 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         handler.removeCallbacks(tick);
+        try {
+            unregisterReceiver(clockReceiver);
+        } catch (IllegalArgumentException ignored) {
+        }
         stopMedia();
         if (moving != null) finishMove();
         super.onPause();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) applyBackground();
     }
 
     @Override
@@ -317,11 +345,16 @@ public class MainActivity extends Activity {
      * weather location (06:20 and 18:40 until the first weather reading arrives).
      */
     private int currentSlot() {
-        String tz = getSharedPreferences(Prefs.NAME, MODE_PRIVATE).getString(Prefs.TIME_ZONE, "");
+        return slotNow(this, lastReading);
+    }
+
+    /** 0 dawn, 1 day, 2 dusk, 3 night, for now at the weather location. Shared with settings. */
+    static int slotNow(Context ctx, Weather.Reading r) {
+        String tz = ctx.getSharedPreferences(Prefs.NAME, MODE_PRIVATE).getString(Prefs.TIME_ZONE, "");
         Calendar c = tz.isEmpty() ? Calendar.getInstance() : Calendar.getInstance(TimeZone.getTimeZone(tz));
         int now = c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE);
-        int rise = lastReading != null && lastReading.sunrise >= 0 ? lastReading.sunrise : 6 * 60 + 20;
-        int set = lastReading != null && lastReading.sunset >= 0 ? lastReading.sunset : 18 * 60 + 40;
+        int rise = r != null && r.sunrise > 0 ? r.sunrise : 6 * 60 + 20;
+        int set = r != null && r.sunset > rise ? r.sunset : 18 * 60 + 40;
         if (now >= rise - 45 && now < rise + 45) return 0;
         if (now >= rise + 45 && now < set - 45) return 1;
         if (now >= set - 45 && now < set + 45) return 2;
@@ -349,6 +382,7 @@ public class MainActivity extends Activity {
             photo.setVisibility(View.GONE);
             front.setBackground(null);
             if (want == -2) background.setBackground(null); else background.setBackgroundColor(0xFF0F1115);
+            shadeTop.setAlpha(1f);
             applyAccent(DEFAULT_ACCENT);
             return;
         }
@@ -360,6 +394,7 @@ public class MainActivity extends Activity {
             final int tint = bmp == null ? SLOT_ACCENTS[slot] : accentFrom(bmp, SLOT_ACCENTS[slot]);
             runOnUiThread(() -> {
                 if (isFinishing() || backgroundShown != slot) return;
+                shadeTop.setAlpha(bmp != null ? 1f : DRAWN_SHADE[slot]);
                 if (bmp != null) {
                     showPhoto(bmp);
                     background.setBackground(null);

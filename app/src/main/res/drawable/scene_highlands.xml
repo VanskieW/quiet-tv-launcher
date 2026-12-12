@@ -5,12 +5,28 @@
     android:height="360dp"
     android:viewportWidth="1280"
     android:viewportHeight="720">
+    <!-- Clear daytime sky: deep blue overhead, pale at the horizon. -->
     <path android:pathData="M0,0h1280v720h-1280z">
         <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="0" android:endY="480">
-                <item android:offset="0" android:color="#FF7F9FB6" />
-                <item android:offset="1" android:color="#FFE6DECB" />
+            <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="0" android:endY="420">
+                <item android:offset="0" android:color="#FF3F86CC" />
+                <item android:offset="0.6" android:color="#FF8CC2EA" />
+                <item android:offset="1" android:color="#FFE4F0F2" />
             </gradient>
         </aapt:attr>
     </path>
+    <!-- Sun with a soft glow, between the clock and the weather. -->
+    <path android:pathData="M585,190a140,140 0,1 0,280 0a140,140 0,1 0,-280 0z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="725" android:centerY="190" android:gradientRadius="140">
+                <item android:offset="0" android:color="#80FFF4C8" />
+                <item android:offset="0.45" android:color="#33FFF1C0" />
+                <item android:offset="1" android:color="#00FFF1C0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#FFFFF6D6" android:pathData="M683,190a42,42 0,1 0,84 0a42,42 0,1 0,-84 0z" />
+    <!-- A few light clouds. -->
+    <path android:fillColor="#B3FFFFFF" android:pathData="M180,250c0,-22 22,-36 44,-30c8,-20 40,-26 56,-8c22,-6 42,8 42,28c0,4 -2,8 -4,10h-134c-3,-0 -4,0 -4,0z" />
+    <path android:fillColor="#99FFFFFF" android:pathData="M960,300c0,-18 18,-30 36,-25c7,-17 33,-21 46,-6c18,-5 34,7 34,23c0,3 -1,6 -3,8h-110z" />
 </vector>
